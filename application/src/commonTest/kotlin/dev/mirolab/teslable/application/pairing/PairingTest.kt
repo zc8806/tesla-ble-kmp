@@ -1,7 +1,9 @@
 package dev.mirolab.teslable.application.pairing
 
 import com.tesla.generated.keys.Role
+import com.tesla.generated.universalmessage.Destination
 import com.tesla.generated.universalmessage.Domain
+import com.tesla.generated.universalmessage.RoutableMessage
 import com.tesla.generated.vcsec.FromVCSECMessage
 import com.tesla.generated.vcsec.UnsignedMessage
 import com.tesla.generated.vcsec.VehicleStatus
@@ -20,6 +22,7 @@ import dev.mirolab.teslable.testing.FakeVehicle
 import dev.mirolab.teslable.testing.TestCrypto
 import dev.mirolab.teslable.util.hexToBytes
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import okio.ByteString.Companion.toByteString
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.advanceTimeBy
@@ -92,6 +95,31 @@ class PairingTest {
                     h.dispatcher,
                 ).pairing.addKeyRequest(key, KeyRole.OWNER, KeyFormFactor.IOS_DEVICE, 60.seconds).toList()
             assertEquals(listOf(PairingEvent.Sent, PairingEvent.WaitingForTap, PairingEvent.Accepted), events)
+        }
+
+    @Test
+    fun tapTimeoutSentAsBroadcastEndsPairingRightAway() =
+        // 实车日志：等刷卡超时是作为发往 DOMAIN_BROADCAST 的 RoutableMessage 来的，不应等满 timeout 再 TimedOut
+        runTest {
+            val h = dispatcherHarness()
+            val timedOut = WhitelistOperation_information_E.WHITELISTOPERATION_INFORMATION_LOCAL_ENTITY_AUTH_FAILED_TIMED_OUT_WAITING_FOR_TAP
+            val broadcast =
+                RoutableMessage(
+                    from_destination = Destination(domain = vcsec),
+                    to_destination = Destination(domain = Domain.DOMAIN_BROADCAST),
+                    protobuf_message_as_bytes = FakeVehicle.presentKeyResult(timedOut).toByteString(),
+                ).encode()
+            h.fake.scriptPresentKey(FakeVehicle.presentKeyWait(), broadcast)
+            val start = currentTime
+            val events =
+                VehicleSession(
+                    h.dispatcher,
+                ).pairing.addKeyRequest(key, KeyRole.OWNER, KeyFormFactor.IOS_DEVICE, 60.seconds).toList()
+            assertEquals(
+                listOf(PairingEvent.Sent, PairingEvent.WaitingForTap, PairingEvent.Rejected(VehicleError.KeychainRejected(timedOut))),
+                events,
+            )
+            assertTrue(currentTime - start < 60_000)
         }
 
     @Test

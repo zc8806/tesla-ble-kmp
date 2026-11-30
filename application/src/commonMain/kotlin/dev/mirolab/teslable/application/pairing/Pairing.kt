@@ -1,6 +1,9 @@
 // Ported from vehicle-command@a4b43c1 pkg/vehicle/security.go (Apache-2.0) — SendAddKeyRequestWithRole (+ response reading, ADR-0009)
 package dev.mirolab.teslable.application.pairing
 
+import com.tesla.generated.universalmessage.RoutableMessage
+import com.tesla.generated.vcsec.FromVCSECMessage
+import dev.mirolab.teslable.InternalTeslableApi
 import dev.mirolab.teslable.application.dispatcher.Dispatcher
 import dev.mirolab.teslable.application.vcsec.VcsecCommands
 import dev.mirolab.teslable.application.vcsec.VcsecInfoMapping
@@ -13,6 +16,7 @@ import dev.mirolab.teslable.model.VehicleError
 import dev.mirolab.teslable.model.VehicleResult
 import dev.mirolab.teslable.model.isTerminal
 import dev.mirolab.teslable.port.TransportState
+import dev.mirolab.teslable.protocol.decodeOrNull
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ProducerScope
@@ -30,6 +34,7 @@ import kotlin.time.Duration
  * Go `SendAddKeyRequestWithRole` + 응답 읽기(ADR-0009, SDD §4, 설계 구체화 4). 차가운 Flow — 수집할 때마다 한 번 보낸다.
  * 순서: [Dispatcher.unroutedFrames] 구독 → VCSEC 직렬화 락 안에서 전송만(FR-049) → `Sent` → [timeout] 동안 프레임을 [PairingEvents]로 해석.
  */
+@OptIn(InternalTeslableApi::class)
 public class Pairing internal constructor(
     private val dispatcher: Dispatcher,
     private val vcsec: VcsecCommands,
@@ -56,6 +61,12 @@ public class Pairing internal constructor(
             pairingMutex.withLock {
                 val inputs = Channel<Input>(Channel.UNLIMITED)
                 val tap = launch(start = CoroutineStart.UNDISPATCHED) { dispatcher.unroutedFrames.collect { inputs.send(Input.Frame(it)) } }
+                // 实车上，"等刷卡超时"(TIMED_OUT_WAITING_FOR_TAP) 是作为发往 DOMAIN_BROADCAST 的 RoutableMessage 来的，不在 unroutedFrames 里。
+                // shortcut: 只按"有 whitelistOperationStatus"认定是这次登记的结果，不核对请求；同一时间别的设备也在登记时可能认错，需要时再加核对。
+                val broadcast =
+                    launch(start = CoroutineStart.UNDISPATCHED) {
+                        dispatcher.plainBroadcasts.collect { frame -> whitelistResult(frame)?.let { inputs.send(Input.Frame(it)) } }
+                    }
                 val link =
                     launch(start = CoroutineStart.UNDISPATCHED) {
                         val down = dispatcher.transportState.first { it is TransportState.Disconnected } as TransportState.Disconnected
@@ -65,6 +76,7 @@ public class Pairing internal constructor(
                     run(envelope, timeout, inputs)
                 } finally {
                     tap.cancel()
+                    broadcast.cancel()
                     link.cancel()
                 }
             }
@@ -110,6 +122,13 @@ public class Pairing internal constructor(
                 false
             }
         if (finished != true) send(PairingEvent.TimedOut)
+    }
+
+    /** 广播帧里的 `FromVCSECMessage`，仅当它带登记结果(`commandStatus.whitelistOperationStatus`)时返回；车辆状态等其他广播返回 null。 */
+    private fun whitelistResult(frame: ByteArray): ByteArray? {
+        val payload = RoutableMessage.ADAPTER.decodeOrNull(frame)?.protobuf_message_as_bytes ?: return null
+        val from = FromVCSECMessage.ADAPTER.decodeOrNull(payload.toByteArray()) ?: return null
+        return if (from.commandStatus?.whitelistOperationStatus != null) payload.toByteArray() else null
     }
 
     /** 락을 기다리는 동안 들어온 프레임은 이전 페어링의 늦은 결과일 수 있다 — 버린다(탭은 이미 구독 중). 링크 끊김은 남긴다. */
