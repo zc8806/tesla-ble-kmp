@@ -26,7 +26,7 @@ enum KeyState: Sendable, Equatable {
 
 /// 모니터 키의 상태(Control 탭).
 struct KeyStatus: Sendable, Equatable {
-    var text = "키 없음"
+    var text = L("키 없음")
     /// 키가 있는데 잠금 중 사용이 안 될 때 사용자에게 알릴 문장.
     var warning: String?
     var state = KeyState.none
@@ -329,7 +329,7 @@ final class MonitorEngine: @unchecked Sendable {
     /// 모니터 키를 읽거나 만든다. 접근성은 만들 때 정해진다(`13-lib-pairing.md` §Key accessibility). `Locked` 이면 키를 지우거나 다시 만들지 않는다.
     func ensureKey() async -> KeyOutcome {
         // 키를 바꾸는 중에는 읽지도 만들지도 않는다: 지워질 키가 캐시에 오르거나 지운 자리에 키가 만들어지면 안 된다.
-        if keyGate.isReplacing { return .failed("키를 바꾸는 중입니다. 끝난 뒤 다시 하세요") }
+        if keyGate.isReplacing { return .failed(L("키를 바꾸는 중입니다. 끝난 뒤 다시 하세요")) }
         return await readOrCreateKey()
     }
 
@@ -342,30 +342,30 @@ final class MonitorEngine: @unchecked Sendable {
             switch onEnum(of: result) {
             case .success(let s):
                 guard let k = s.value as? VehicleKey else {
-                    emit.yield(.key(KeyStatus(text: "키 오류: 예상하지 못한 결과 형식", state: .error)))
-                    return .failed("예상하지 못한 결과 형식")
+                    emit.yield(.key(KeyStatus(text: L("키 오류: 예상하지 못한 결과 형식"), state: .error)))
+                    return .failed(L("예상하지 못한 결과 형식"))
                 }
                 // 읽는 사이에 키 교체가 핸들을 버렸으면(세대가 바뀜) 이 키는 지워질 것이라 캐시에 올리지 않는다.
-                guard keyCache.set(k, ifEpoch: epoch) else { return .failed("키가 바뀌는 중이라 읽은 키를 쓰지 않았습니다") }
+                guard keyCache.set(k, ifEpoch: epoch) else { return .failed(L("키가 바뀌는 중이라 읽은 키를 쓰지 않았습니다")) }
                 emit.yield(.key(describe(k)))
                 return .ready(k)
             case .failure(let f):
                 if f.error is VehicleErrorKeyStoreErrorLocked {
-                    emit.yield(.key(KeyStatus(text: "키 잠김: 폰을 잠금 해제하면 다시 읽습니다(키는 지우지 않음)", state: .locked)))
+                    emit.yield(.key(KeyStatus(text: L("키 잠김: 폰을 잠금 해제하면 다시 읽습니다(키는 지우지 않음)"), state: .locked)))
                     return .locked
                 }
                 if Self.isCorrupted(f.error) {
                     emit.yield(.key(KeyStatus(text: Self.corruptedKeyText, state: .corrupted)))
                     return .failed(f.error.message)
                 }
-                emit.yield(.key(KeyStatus(text: "키 오류: \(f.error.message)", state: .error)))
+                emit.yield(.key(KeyStatus(text: L("키 오류: \(f.error.message)"), state: .error)))
                 return .failed(f.error.message)
             case .uncertain(let u): // 키 저장소는 돌려주지 않는다
-                emit.yield(.key(KeyStatus(text: "키 불확실: \(u.error.message)", state: .error)))
+                emit.yield(.key(KeyStatus(text: L("키 불확실: \(u.error.message)"), state: .error)))
                 return .failed(u.error.message)
             }
         } catch {
-            emit.yield(.key(KeyStatus(text: "키 오류: \(error)", state: .error)))
+            emit.yield(.key(KeyStatus(text: L("키 오류: \(error)"), state: .error)))
             return .failed("\(error)")
         }
     }
@@ -377,7 +377,15 @@ final class MonitorEngine: @unchecked Sendable {
     /// 접근성(`afterFirstUnlock`)·보호(`preferHardware`)는 `ensureKey()` 가 만들 때 쓰는 값 그대로다. 연결을 쓰던 중이었으면 새 키로 다시 연결한다.
     func replaceKey() async -> KeyReplaceOutcome {
         // 다른 탭의 등록·명령이 도는 동안, 또는 이미 바꾸는 중이면 시작하지 않는다.
-        guard keyGate.beginReplace() else { return .busy }
+        // 先让首页速度读取停下，再等它手上那一次结束（单次约 70~150 ms，最多等 1 秒）。
+        keyGate.wantReplace(true)
+        defer { keyGate.wantReplace(false) }
+        var began = keyGate.beginReplace()
+        for _ in 0..<20 where !began {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            began = keyGate.beginReplace()
+        }
+        guard began else { return .busy }
         defer { keyGate.endReplace() }
         let wasActive = KeyReplacer.isActive(loop.state)
         return await KeyReplacer.run(
@@ -390,7 +398,7 @@ final class MonitorEngine: @unchecked Sendable {
             },
             forgetHandle: {
                 self.keyCache.forget()
-                self.emit.yield(.key(KeyStatus(text: "키 삭제 중", state: .none)))
+                self.emit.yield(.key(KeyStatus(text: L("키 삭제 중"), state: .none)))
             },
             delete: { await self.deleteStoredKey() },
             create: {
@@ -410,7 +418,7 @@ final class MonitorEngine: @unchecked Sendable {
     }
 
 
-    private static let corruptedKeyText = "키 손상: 저장된 키를 읽을 수 없습니다. 키·제어 탭의 '키 삭제 후 다시 만들기'로 복구하세요(옛 키는 복구할 수 없음)"
+    private static var corruptedKeyText: String { L("키 손상: 저장된 키를 읽을 수 없습니다. 키·제어 탭의 '키 삭제 후 다시 만들기'로 복구하세요(옛 키는 복구할 수 없음)") }
 
     /// 문서에 적힌 손상(`KeyStoreError.PlatformFailure` 의 `cause` 가 정확히 `stored key is corrupted`)인지.
     static func isCorrupted(_ error: VehicleError) -> Bool {
@@ -462,40 +470,40 @@ final class MonitorEngine: @unchecked Sendable {
                 emit.yield(.key(describe(k)))
             }
         case .absent:
-            emit.yield(.key(KeyStatus(text: "키 없음", state: .none)))
+            emit.yield(.key(KeyStatus(text: L("키 없음"), state: .none)))
         case .locked:
-            emit.yield(.key(KeyStatus(text: "키 잠김: 폰을 잠금 해제하면 다시 읽습니다(키는 지우지 않음)", state: .locked)))
+            emit.yield(.key(KeyStatus(text: L("키 잠김: 폰을 잠금 해제하면 다시 읽습니다(키는 지우지 않음)"), state: .locked)))
         case .corrupted:
             emit.yield(.key(KeyStatus(text: Self.corruptedKeyText, state: .corrupted)))
         case .failed(let why):
-            emit.yield(.key(KeyStatus(text: "키 오류: \(why)", state: .error)))
+            emit.yield(.key(KeyStatus(text: L("키 오류: \(why)"), state: .error)))
         }
         return read.probe
     }
 
     private func describe(_ k: VehicleKey) -> KeyStatus {
-        let text = "\(k.alias): \(k.protection.name), 접근성 \(k.accessibility.name)"
+        let text = L("\(k.alias): \(k.protection.name), 접근성 \(k.accessibility.name)")
         let warning = k.accessibility == .afterFirstUnlock
             ? nil
-            : "이 키는 폰이 잠긴 동안 쓸 수 없습니다(WHEN_UNLOCKED). 키를 지우고 새로 만든 뒤 차량에 다시 등록해야 합니다."
+            : L("이 키는 폰이 잠긴 동안 쓸 수 없습니다(WHEN_UNLOCKED). 키를 지우고 새로 만든 뒤 차량에 다시 등록해야 합니다.")
         return KeyStatus(text: text, warning: warning, state: .ready)
     }
 
     // MARK: - 연결 루프에 끼우는 함수
 
     private func attemptConnect() async -> ConnectOutcome<VehicleBox> {
-        guard let vin = parsedVin() else { return .failed("저장된 VIN이 없거나 형식이 틀립니다") }
-        if keyGate.isReplacing { return .failed("키를 바꾸는 중입니다") }
+        guard let vin = parsedVin() else { return .failed(L("저장된 VIN이 없거나 형식이 틀립니다")) }
+        if keyGate.isReplacing { return .failed(L("키를 바꾸는 중입니다")) }
         let outcome = await ensureKey()
         // Locked 면 기다렸다가 다시 읽는다(백오프). 그 밖의 키 오류는 키 없이 연결한다: 방송과 조회는 키가 필요 없다(14 B2.4).
-        if case .locked = outcome { return .failed("키 저장소가 잠겨 있습니다(폰 잠금 해제 대기)") }
+        if case .locked = outcome { return .failed(L("키 저장소가 잠겨 있습니다(폰 잠금 해제 대기)")) }
         do {
             let result = try await ble.connect(vin: vin, key: currentKey(), target: nil, options: ConnectOptions(timeout: nil))
             switch onEnum(of: result) {
             case .success(let s):
-                guard let v = s.value as? Vehicle else { return .failed("예상하지 못한 결과 형식") }
+                guard let v = s.value as? Vehicle else { return .failed(L("예상하지 못한 결과 형식")) }
                 return .connected(VehicleBox(vehicle: v))
-            case .uncertain(let u): return .failed("불확실: \(u.error.message)")
+            case .uncertain(let u): return .failed(L("불확실: \(u.error.message)"))
             case .failure(let f): return .failed(f.error.message)
             }
         } catch {
@@ -632,7 +640,7 @@ final class MonitorEngine: @unchecked Sendable {
         let vehicle = box.vehicle
         if Task.isCancelled { return }
         let status = await record("vehicleStatus", { try await vehicle.vehicleStatus(timeout: nil) }) { value in
-            (value as? VehicleStatus_).map { LogLine.statusSummary(StatusSnapshot($0)) } ?? "형식 오류"
+            (value as? VehicleStatus_).map { LogLine.statusSummary(StatusSnapshot($0)) } ?? L("형식 오류")
         }
         // 성공한 조회는 방송을 기다리지 않고 이 연결에서 들은 것으로 친다(SFR-022). 이전 연결의 늦은 결과는 세대가 달라 걸러진다.
         if let status = status as? VehicleStatus_ {
@@ -647,12 +655,12 @@ final class MonitorEngine: @unchecked Sendable {
         }
         if Task.isCancelled { return }
         await record("keySummary", { try await vehicle.keySummary(timeout: nil) }) { value in
-            guard let s = value as? WhitelistSummary else { return "형식 오류" }
+            guard let s = value as? WhitelistSummary else { return L("형식 오류") }
             return "entries=\(s.numberOfEntries) slots=\(LogLine.listText(s.occupiedSlots.map { String($0.intValue) }))"
         }
         if Task.isCancelled { return }
         await record("listKeys", { try await vehicle.listKeys(timeout: nil) }) { value in
-            guard let list = value as? [WhitelistEntry] else { return "형식 오류" }
+            guard let list = value as? [WhitelistEntry] else { return L("형식 오류") }
             return "\(list.count) keys: " + list.map { "slot\($0.slot)/\($0.role.name)/\($0.formFactor.name)" }.joined(separator: ", ")
         }
         if Task.isCancelled { return }
@@ -701,7 +709,7 @@ final class MonitorEngine: @unchecked Sendable {
             }
             return "\(d.name)=\(text)"
         }
-        return "세션: " + (parts.isEmpty ? "없음" : parts.joined(separator: ", "))
+        return L("세션: ") + (parts.isEmpty ? L("없음") : parts.joined(separator: ", "))
     }
 }
 
@@ -777,12 +785,12 @@ final class LiveStateLink: StateLink, @unchecked Sendable {
 enum LinkText {
     static func of<V: Sendable & Equatable>(_ state: LinkState<V>) -> String {
         switch state {
-        case .idle: return "대기 중 (연결 전)"
-        case .connecting(let attempt): return "연결 중… (시도 \(attempt))"
-        case .connected: return "연결됨"
+        case .idle: return L("대기 중 (연결 전)")
+        case .connecting(let attempt): return L("연결 중… (시도 \(attempt))")
+        case .connected: return L("연결됨")
         case .backoff(let attempt, let delay, let reason):
-            return "재연결 대기 (연속 실패 \(attempt)회, \(Int(delay))초 뒤)" + (reason.map { ": \($0)" } ?? "")
-        case .stopped: return "연결 끊음 (자동 재연결 중지)"
+            return L("재연결 대기 (연속 실패 \(attempt)회, \(Int(delay))초 뒤)") + (reason.map { ": \($0)" } ?? "")
+        case .stopped: return L("연결 끊음 (자동 재연결 중지)")
         }
     }
 }

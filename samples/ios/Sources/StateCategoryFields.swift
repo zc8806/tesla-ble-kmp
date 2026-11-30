@@ -180,7 +180,7 @@ enum LocationRule {
             let text = StateFormat.decimal(gap, digits: 0)
             return PickedCoordinate(
                 latitude: lat, longitude: lon, source: "geo_latitude/geo_longitude", system: "WGS",
-                reason: "추정↔원시 거리 \(text) m 가 \(Int(largeGapMeters)) m 이상이라 원시 GPS를 씀(샘플 기준값)"
+                reason: L("추정↔원시 거리 \(text) m 가 \(Int(largeGapMeters)) m 이상이라 원시 GPS를 씀(샘플 기준값)")
             )
         }
         if let lat = v.nativeLatitude, let lon = v.nativeLongitude {
@@ -207,7 +207,7 @@ enum LocationRule {
 
 enum TireWarnings {
     private static var wheels: [(String, KeyPath<TireValues, WheelValues> & Sendable)] {
-        [("앞 왼쪽", \.fl), ("앞 오른쪽", \.fr), ("뒤 왼쪽", \.rl), ("뒤 오른쪽", \.rr)]
+        [(L("앞 왼쪽"), \.fl), (L("앞 오른쪽"), \.fr), (L("뒤 왼쪽"), \.rl), (L("뒤 오른쪽"), \.rr)]
     }
 
     /// 경고가 있는 바퀴와 종류. 경고가 없고 값이 다 있으면 `없음`, 일부만 있으면 그 사실을 덧붙이고, 하나도 없으면 `—`.
@@ -218,20 +218,20 @@ enum TireWarnings {
             let w = v[keyPath: path]
             if w.hard != nil || w.soft != nil { known += 1 }
             var kinds: [String] = []
-            if w.hard == true { kinds.append("하드") }
-            if w.soft == true { kinds.append("소프트") }
+            if w.hard == true { kinds.append(L("하드")) }
+            if w.soft == true { kinds.append(L("소프트")) }
             if !kinds.isEmpty { warned.append("\(name)(\(kinds.joined(separator: "+")))") }
         }
         if !warned.isEmpty { return warned.joined(separator: ", ") }
         if known == 0 { return StateFormat.absent }
-        return known == wheels.count ? "없음" : "없음 (일부 바퀴는 값 없음)"
+        return known == wheels.count ? L("없음") : L("없음 (일부 바퀴는 값 없음)")
     }
 
     static func wheelText(hard: Bool?, soft: Bool?) -> String {
         if hard == nil && soft == nil { return StateFormat.absent }
-        let h = StateFormat.yesNo(hard, yes: "경고", no: "없음")
-        let s = StateFormat.yesNo(soft, yes: "경고", no: "없음")
-        return "하드 \(h) · 소프트 \(s)"
+        let h = StateFormat.yesNo(hard, yes: L("경고"), no: L("없음"))
+        let s = StateFormat.yesNo(soft, yes: L("경고"), no: L("없음"))
+        return L("하드 \(h) · 소프트 \(s)")
     }
 }
 
@@ -264,26 +264,26 @@ enum StateCategoryFields {
 
     static func fields(charge v: ChargeValues, zone: TimeZone = .current) -> [StateField] {
         let chargingStates = [
-            "Unknown": "알 수 없음", "Disconnected": "연결 안 됨", "NoPower": "전원 없음", "Starting": "시작 중",
-            "Charging": "충전 중", "Complete": "완료", "Stopped": "중지", "Calibrating": "보정 중",
+            "Unknown": L("알 수 없음"), "Disconnected": L("연결 안 됨"), "NoPower": L("전원 없음"), "Starting": L("시작 중"),
+            "Charging": L("충전 중"), "Complete": L("완료"), "Stopped": L("중지"), "Calibrating": L("보정 중"),
         ]
-        let latches = ["SNA": "알 수 없음", "Disengaged": "풀림", "Engaged": "체결됨", "Blocking": "막힘"]
+        let latches = ["SNA": L("알 수 없음"), "Disengaged": L("풀림"), "Engaged": L("체결됨"), "Blocking": L("막힘")]
         return [
-            row("배터리 잔량", "battery_level", v.batteryLevel) { StateFormat.int($0, suffix: "%") },
-            row("사용 가능 배터리 잔량", "usable_battery_level", v.usableBatteryLevel) { StateFormat.int($0, suffix: "%") },
-            row("주행 가능 거리 (battery_range)", "battery_range", v.batteryRange) { StateFormat.rawDecimal($0, digits: 2) },
-            row("주행 가능 거리 (est_battery_range)", "est_battery_range", v.estBatteryRange) { StateFormat.rawDecimal($0, digits: 2) },
-            row("주행 가능 거리 (ideal_battery_range)", "ideal_battery_range", v.idealBatteryRange) { StateFormat.rawDecimal($0, digits: 2) },
-            row("충전 상태", "charging_state", v.chargingState) { StateFormat.named($0, chargingStates) },
-            row("충전 전력", "charger_power", v.chargerPower) { StateFormat.rawInt($0) },
-            row("충전 전압", "charger_voltage", v.chargerVoltage) { StateFormat.rawInt($0) },
-            row("충전 전류 (실제)", "charger_actual_current", v.chargerActualCurrent) { StateFormat.rawInt($0) },
-            row("충전 전류 (파일럿)", "charger_pilot_current", v.chargerPilotCurrent) { StateFormat.rawInt($0) },
-            row("완충까지", "minutes_to_full_charge", v.minutesToFullCharge) { StateFormat.int($0, suffix: "분") },
-            row("충전 한도", "charge_limit_soc", v.chargeLimitSoc) { StateFormat.int($0, suffix: "%") },
-            row("충전 포트 문", "charge_port_door_open", v.chargePortDoorOpen) { StateFormat.yesNo($0, yes: "열림", no: "닫힘") },
-            row("충전 포트 걸쇠", "charge_port_latch", v.chargePortLatch) { StateFormat.named($0, latches) },
-            row("응답 시각 (timestamp)", "timestamp", v.timestamp) { StateFormat.time($0, zone: zone) },
+            row(L("배터리 잔량"), "battery_level", v.batteryLevel) { StateFormat.int($0, suffix: "%") },
+            row(L("사용 가능 배터리 잔량"), "usable_battery_level", v.usableBatteryLevel) { StateFormat.int($0, suffix: "%") },
+            row(L("주행 가능 거리 (battery_range)"), "battery_range", v.batteryRange) { StateFormat.rawDecimal($0, digits: 2) },
+            row(L("주행 가능 거리 (est_battery_range)"), "est_battery_range", v.estBatteryRange) { StateFormat.rawDecimal($0, digits: 2) },
+            row(L("주행 가능 거리 (ideal_battery_range)"), "ideal_battery_range", v.idealBatteryRange) { StateFormat.rawDecimal($0, digits: 2) },
+            row(L("충전 상태"), "charging_state", v.chargingState) { StateFormat.named($0, chargingStates) },
+            row(L("충전 전력"), "charger_power", v.chargerPower) { StateFormat.rawInt($0) },
+            row(L("충전 전압"), "charger_voltage", v.chargerVoltage) { StateFormat.rawInt($0) },
+            row(L("충전 전류 (실제)"), "charger_actual_current", v.chargerActualCurrent) { StateFormat.rawInt($0) },
+            row(L("충전 전류 (파일럿)"), "charger_pilot_current", v.chargerPilotCurrent) { StateFormat.rawInt($0) },
+            row(L("완충까지"), "minutes_to_full_charge", v.minutesToFullCharge) { StateFormat.int($0, suffix: L("분")) },
+            row(L("충전 한도"), "charge_limit_soc", v.chargeLimitSoc) { StateFormat.int($0, suffix: "%") },
+            row(L("충전 포트 문"), "charge_port_door_open", v.chargePortDoorOpen) { StateFormat.yesNo($0, yes: L("열림"), no: L("닫힘")) },
+            row(L("충전 포트 걸쇠"), "charge_port_latch", v.chargePortLatch) { StateFormat.named($0, latches) },
+            row(L("응답 시각 (timestamp)"), "timestamp", v.timestamp) { StateFormat.time($0, zone: zone) },
         ]
     }
 
@@ -292,28 +292,28 @@ enum StateCategoryFields {
     /// 시트 히터 단계(`SeatHeaterLevel_E`: 0 꺼짐, 1 낮음, 2 중간, 3 높음).
     static func seatLevel(_ n: Int?) -> String {
         guard let n else { return absent }
-        return ["꺼짐", "낮음", "중간", "높음"].indices.contains(n) ? ["꺼짐", "낮음", "중간", "높음"][n] : String(n)
+        return [L("꺼짐"), L("낮음"), L("중간"), L("높음")].indices.contains(n) ? [L("꺼짐"), L("낮음"), L("중간"), L("높음")][n] : String(n)
     }
 
     static func fields(climate v: ClimateValues, zone: TimeZone = .current) -> [StateField] {
-        let onOff: (Bool?) -> String = { StateFormat.yesNo($0, yes: "켜짐", no: "꺼짐") }
-        let keeper = ["Unknown": "알 수 없음", "Off": "꺼짐", "On": "켜짐", "Dog": "반려견 모드", "Party": "파티 모드"]
+        let onOff: (Bool?) -> String = { StateFormat.yesNo($0, yes: L("켜짐"), no: L("꺼짐")) }
+        let keeper = ["Unknown": L("알 수 없음"), "Off": L("꺼짐"), "On": L("켜짐"), "Dog": L("반려견 모드"), "Party": L("파티 모드")]
         return [
-            row("실내 온도", "inside_temp_celsius", v.inside) { StateFormat.decimal($0, digits: 1, suffix: " °C") },
-            row("실외 온도", "outside_temp_celsius", v.outside) { StateFormat.decimal($0, digits: 1, suffix: " °C") },
-            row("설정 온도 (운전석)", "driver_temp_setting", v.driverSet) { StateFormat.rawDecimal($0, digits: 1) },
-            row("설정 온도 (조수석)", "passenger_temp_setting", v.passengerSet) { StateFormat.rawDecimal($0, digits: 1) },
-            row("공조 켜짐", "is_climate_on", v.climateOn) { StateFormat.yesNo($0, yes: "예", no: "아니오") },
-            row("자동 공조 켜짐", "is_auto_conditioning_on", v.autoConditioningOn) { StateFormat.yesNo($0, yes: "예", no: "아니오") },
-            row("예열 중", "is_preconditioning", v.preconditioning) { StateFormat.yesNo($0, yes: "예", no: "아니오") },
-            row("배터리 히터", "battery_heater", v.batteryHeater, onOff),
-            row("송풍 단계", "fan_status", v.fanStatus) { StateFormat.int($0) },
-            row("앞 유리 열선", "is_front_defroster_on", v.frontDefroster, onOff),
-            row("뒤 유리 열선", "is_rear_defroster_on", v.rearDefroster, onOff),
-            row("시트 히터 (왼쪽)", "seat_heater_left", v.seatHeaterLeft, seatLevel),
-            row("시트 히터 (오른쪽)", "seat_heater_right", v.seatHeaterRight, seatLevel),
-            row("클라이밋 키퍼", "climate_keeper_mode", v.keeperMode) { StateFormat.named($0, keeper) },
-            row("응답 시각 (timestamp)", "timestamp", v.timestamp) { StateFormat.time($0, zone: zone) },
+            row(L("실내 온도"), "inside_temp_celsius", v.inside) { StateFormat.decimal($0, digits: 1, suffix: " °C") },
+            row(L("실외 온도"), "outside_temp_celsius", v.outside) { StateFormat.decimal($0, digits: 1, suffix: " °C") },
+            row(L("설정 온도 (운전석)"), "driver_temp_setting", v.driverSet) { StateFormat.rawDecimal($0, digits: 1) },
+            row(L("설정 온도 (조수석)"), "passenger_temp_setting", v.passengerSet) { StateFormat.rawDecimal($0, digits: 1) },
+            row(L("공조 켜짐"), "is_climate_on", v.climateOn) { StateFormat.yesNo($0, yes: L("예"), no: L("아니오")) },
+            row(L("자동 공조 켜짐"), "is_auto_conditioning_on", v.autoConditioningOn) { StateFormat.yesNo($0, yes: L("예"), no: L("아니오")) },
+            row(L("예열 중"), "is_preconditioning", v.preconditioning) { StateFormat.yesNo($0, yes: L("예"), no: L("아니오")) },
+            row(L("배터리 히터"), "battery_heater", v.batteryHeater, onOff),
+            row(L("송풍 단계"), "fan_status", v.fanStatus) { StateFormat.int($0) },
+            row(L("앞 유리 열선"), "is_front_defroster_on", v.frontDefroster, onOff),
+            row(L("뒤 유리 열선"), "is_rear_defroster_on", v.rearDefroster, onOff),
+            row(L("시트 히터 (왼쪽)"), "seat_heater_left", v.seatHeaterLeft, seatLevel),
+            row(L("시트 히터 (오른쪽)"), "seat_heater_right", v.seatHeaterRight, seatLevel),
+            row(L("클라이밋 키퍼"), "climate_keeper_mode", v.keeperMode) { StateFormat.named($0, keeper) },
+            row(L("응답 시각 (timestamp)"), "timestamp", v.timestamp) { StateFormat.time($0, zone: zone) },
         ]
     }
 
@@ -335,71 +335,71 @@ enum StateCategoryFields {
         ]
         let sourceText: String
         if let pick {
-            let system = pick.system.map { " (\($0))" } ?? " (좌표계 모름)"
+            let system = pick.system.map { " (\($0))" } ?? L(" (좌표계 모름)")
             sourceText = pick.source + system + (pick.reason.map { " — \($0)" } ?? "")
         } else {
             sourceText = absent
         }
         return [
-            row("위도·경도", pick.map { coordinateText($0.latitude, $0.longitude) } ?? absent, coordinateKeys),
-            row("좌표 출처", sourceText, []),
-            row("원시 GPS (geo_*)", coordinateText(v.geoLatitude, v.geoLongitude), [
+            row(L("위도·경도"), pick.map { coordinateText($0.latitude, $0.longitude) } ?? absent, coordinateKeys),
+            row(L("좌표 출처"), sourceText, []),
+            row(L("원시 GPS (geo_*)"), coordinateText(v.geoLatitude, v.geoLongitude), [
                 ("geo_latitude", v.geoLatitude != nil), ("geo_longitude", v.geoLongitude != nil),
             ]),
-            row("추정↔원시 GPS 거리", "estimated_to_raw_distance", v.estimatedToRawDistance) { StateFormat.decimal($0, digits: 1, suffix: " m") },
-            row("추정 GPS 유효", "estimated_gps_valid", v.estimatedGpsValid) { StateFormat.yesNo($0, yes: "예", no: "아니오") },
-            row("방향 (heading)", "heading", v.heading) { StateFormat.rawInt($0) },
-            row("GPS 기준 시각 (gps_as_of)", "gps_as_of", v.gpsAsOf) { $0.map { "\($0) (\(StateFormat.unitUnknown))" } ?? absent },
-            row("응답 시각 (timestamp)", "timestamp", v.timestamp) { StateFormat.time($0, zone: zone) },
-            row("위치 이름", "location_name", v.locationName) { $0 ?? absent },
-            row("홈링크 근처", "homelink_nearby", v.homelinkNearby) { StateFormat.yesNo($0, yes: "예", no: "아니오") },
+            row(L("추정↔원시 GPS 거리"), "estimated_to_raw_distance", v.estimatedToRawDistance) { StateFormat.decimal($0, digits: 1, suffix: " m") },
+            row(L("추정 GPS 유효"), "estimated_gps_valid", v.estimatedGpsValid) { StateFormat.yesNo($0, yes: L("예"), no: L("아니오")) },
+            row(L("방향 (heading)"), "heading", v.heading) { StateFormat.rawInt($0) },
+            row(L("GPS 기준 시각 (gps_as_of)"), "gps_as_of", v.gpsAsOf) { $0.map { "\($0) (\(StateFormat.unitUnknown))" } ?? absent },
+            row(L("응답 시각 (timestamp)"), "timestamp", v.timestamp) { StateFormat.time($0, zone: zone) },
+            row(L("위치 이름"), "location_name", v.locationName) { $0 ?? absent },
+            row(L("홈링크 근처"), "homelink_nearby", v.homelinkNearby) { StateFormat.yesNo($0, yes: L("예"), no: L("아니오")) },
         ]
     }
 
     // MARK: Closures
 
     static func fields(closures v: ClosuresValues, zone: TimeZone = .current) -> [StateField] {
-        let open: (Bool?) -> String = { StateFormat.yesNo($0, yes: "열림", no: "닫힘") }
-        let sunroof = ["Unknown": "알 수 없음", "Calibrating": "보정 중", "Closed": "닫힘", "Open": "열림", "Moving": "움직이는 중", "Vent": "환기"]
-        let sentry = ["Off": "꺼짐", "Idle": "대기", "Armed": "경계 중", "Aware": "감지", "Panic": "경보", "Quiet": "조용"]
+        let open: (Bool?) -> String = { StateFormat.yesNo($0, yes: L("열림"), no: L("닫힘")) }
+        let sunroof = ["Unknown": L("알 수 없음"), "Calibrating": L("보정 중"), "Closed": L("닫힘"), "Open": L("열림"), "Moving": L("움직이는 중"), "Vent": L("환기")]
+        let sentry = ["Off": L("꺼짐"), "Idle": L("대기"), "Armed": L("경계 중"), "Aware": L("감지"), "Panic": L("경보"), "Quiet": L("조용")]
         return [
-            row("문 (운전석 앞)", "door_open_driver_front", v.doorDriverFront, open),
-            row("문 (조수석 앞)", "door_open_passenger_front", v.doorPassengerFront, open),
-            row("문 (운전석 뒤)", "door_open_driver_rear", v.doorDriverRear, open),
-            row("문 (조수석 뒤)", "door_open_passenger_rear", v.doorPassengerRear, open),
-            row("프렁크 (trunk_front)", "door_open_trunk_front", v.trunkFront, open),
-            row("트렁크 (trunk_rear)", "door_open_trunk_rear", v.trunkRear, open),
-            row("창문 (운전석 앞)", "window_open_driver_front", v.windowDriverFront, open),
-            row("창문 (조수석 앞)", "window_open_passenger_front", v.windowPassengerFront, open),
-            row("창문 (운전석 뒤)", "window_open_driver_rear", v.windowDriverRear, open),
-            row("창문 (조수석 뒤)", "window_open_passenger_rear", v.windowPassengerRear, open),
-            row("선루프 상태", "sun_roof_state", v.sunRoof) { StateFormat.named($0, sunroof) },
-            row("선루프 열림 정도", "sun_roof_percent_open", v.sunRoofPercent) { StateFormat.int($0, suffix: "%") },
-            row("잠금", "locked", v.locked) { StateFormat.yesNo($0, yes: "잠김", no: "잠기지 않음") },
-            row("센트리 모드", "sentry_mode_state", v.sentry) { StateFormat.named($0, sentry) },
-            row("센트리 모드 사용 가능", "sentry_mode_available", v.sentryAvailable) { StateFormat.yesNo($0, yes: "예", no: "아니오") },
-            row("운전자 존재", "is_user_present", v.userPresent) { StateFormat.yesNo($0, yes: "있음", no: "없음") },
-            row("응답 시각 (timestamp)", "timestamp", v.timestamp) { StateFormat.time($0, zone: zone) },
+            row(L("문 (운전석 앞)"), "door_open_driver_front", v.doorDriverFront, open),
+            row(L("문 (조수석 앞)"), "door_open_passenger_front", v.doorPassengerFront, open),
+            row(L("문 (운전석 뒤)"), "door_open_driver_rear", v.doorDriverRear, open),
+            row(L("문 (조수석 뒤)"), "door_open_passenger_rear", v.doorPassengerRear, open),
+            row(L("프렁크 (trunk_front)"), "door_open_trunk_front", v.trunkFront, open),
+            row(L("트렁크 (trunk_rear)"), "door_open_trunk_rear", v.trunkRear, open),
+            row(L("창문 (운전석 앞)"), "window_open_driver_front", v.windowDriverFront, open),
+            row(L("창문 (조수석 앞)"), "window_open_passenger_front", v.windowPassengerFront, open),
+            row(L("창문 (운전석 뒤)"), "window_open_driver_rear", v.windowDriverRear, open),
+            row(L("창문 (조수석 뒤)"), "window_open_passenger_rear", v.windowPassengerRear, open),
+            row(L("선루프 상태"), "sun_roof_state", v.sunRoof) { StateFormat.named($0, sunroof) },
+            row(L("선루프 열림 정도"), "sun_roof_percent_open", v.sunRoofPercent) { StateFormat.int($0, suffix: "%") },
+            row(L("잠금"), "locked", v.locked) { StateFormat.yesNo($0, yes: L("잠김"), no: L("잠기지 않음")) },
+            row(L("센트리 모드"), "sentry_mode_state", v.sentry) { StateFormat.named($0, sentry) },
+            row(L("센트리 모드 사용 가능"), "sentry_mode_available", v.sentryAvailable) { StateFormat.yesNo($0, yes: L("예"), no: L("아니오")) },
+            row(L("운전자 존재"), "is_user_present", v.userPresent) { StateFormat.yesNo($0, yes: L("있음"), no: L("없음")) },
+            row(L("응답 시각 (timestamp)"), "timestamp", v.timestamp) { StateFormat.time($0, zone: zone) },
         ]
     }
 
     // MARK: TirePressure
 
     static func fields(tire v: TireValues, zone: TimeZone = .current) -> [StateField] {
-        var out = [StateField(label: "경고 요약", value: TireWarnings.summary(v))]
+        var out = [StateField(label: L("경고 요약"), value: TireWarnings.summary(v))]
         let wheels: [(String, String, WheelValues)] = [
-            ("앞 왼쪽", "fl", v.fl), ("앞 오른쪽", "fr", v.fr), ("뒤 왼쪽", "rl", v.rl), ("뒤 오른쪽", "rr", v.rr),
+            (L("앞 왼쪽"), "fl", v.fl), (L("앞 오른쪽"), "fr", v.fr), (L("뒤 왼쪽"), "rl", v.rl), (L("뒤 오른쪽"), "rr", v.rr),
         ]
         for (name, suffix, w) in wheels {
-            out.append(row("\(name) 압력", "tpms_pressure_\(suffix)", w.pressure) { StateFormat.decimal($0, digits: 2, suffix: " bar") })
-            out.append(row("\(name) 마지막 수신", "tpms_last_seen_pressure_time_\(suffix)", w.lastSeen) { StateFormat.time($0, zone: zone) })
-            out.append(row("\(name) 경고", TireWarnings.wheelText(hard: w.hard, soft: w.soft), [
+            out.append(row(L("\(name) 압력"), "tpms_pressure_\(suffix)", w.pressure) { StateFormat.decimal($0, digits: 2, suffix: " bar") })
+            out.append(row(L("\(name) 마지막 수신"), "tpms_last_seen_pressure_time_\(suffix)", w.lastSeen) { StateFormat.time($0, zone: zone) })
+            out.append(row(L("\(name) 경고"), TireWarnings.wheelText(hard: w.hard, soft: w.soft), [
                 ("tpms_hard_warning_\(suffix)", w.hard != nil), ("tpms_soft_warning_\(suffix)", w.soft != nil),
             ]))
         }
-        out.append(row("권장 압력 앞 (rcp)", "tpms_rcp_front_value", v.rcpFront) { StateFormat.decimal($0, digits: 2, suffix: " bar") })
-        out.append(row("권장 압력 뒤 (rcp)", "tpms_rcp_rear_value", v.rcpRear) { StateFormat.decimal($0, digits: 2, suffix: " bar") })
-        out.append(row("응답 시각 (timestamp)", "timestamp", v.timestamp) { StateFormat.time($0, zone: zone) })
+        out.append(row(L("권장 압력 앞 (rcp)"), "tpms_rcp_front_value", v.rcpFront) { StateFormat.decimal($0, digits: 2, suffix: " bar") })
+        out.append(row(L("권장 압력 뒤 (rcp)"), "tpms_rcp_rear_value", v.rcpRear) { StateFormat.decimal($0, digits: 2, suffix: " bar") })
+        out.append(row(L("응답 시각 (timestamp)"), "timestamp", v.timestamp) { StateFormat.time($0, zone: zone) })
         return out
     }
 
@@ -407,17 +407,17 @@ enum StateCategoryFields {
 
     static func fields(update v: SoftwareUpdateValues, zone: TimeZone = .current) -> [StateField] {
         let statuses = [
-            "Unknown": "알 수 없음", "Installing": "설치 중", "Scheduled": "예약됨", "Available": "받을 수 있음",
-            "DownloadingWifiWait": "Wi-Fi 대기 중", "Downloading": "다운로드 중",
+            "Unknown": L("알 수 없음"), "Installing": L("설치 중"), "Scheduled": L("예약됨"), "Available": L("받을 수 있음"),
+            "DownloadingWifiWait": L("Wi-Fi 대기 중"), "Downloading": L("다운로드 중"),
         ]
         return [
-            row("업데이트 상태", "status", v.status) { StateFormat.named($0, statuses) },
-            row("버전", "version", v.version) { $0 ?? absent },
-            row("다운로드", "download_perc", v.downloadPerc) { StateFormat.int($0, suffix: "%") },
-            row("설치", "install_perc", v.installPerc) { StateFormat.int($0, suffix: "%") },
-            row("예약 시각", "scheduled_time_ms", v.scheduledTimeMs) { StateFormat.time($0.map { $0 / 1000 }, zone: zone) },
-            row("예상 소요", "expected_duration_sec", v.expectedDurationSec) { StateFormat.int($0, suffix: " 초") },
-            row("응답 시각 (timestamp)", "timestamp", v.timestamp) { StateFormat.time($0, zone: zone) },
+            row(L("업데이트 상태"), "status", v.status) { StateFormat.named($0, statuses) },
+            row(L("버전"), "version", v.version) { $0 ?? absent },
+            row(L("다운로드"), "download_perc", v.downloadPerc) { StateFormat.int($0, suffix: "%") },
+            row(L("설치"), "install_perc", v.installPerc) { StateFormat.int($0, suffix: "%") },
+            row(L("예약 시각"), "scheduled_time_ms", v.scheduledTimeMs) { StateFormat.time($0.map { $0 / 1000 }, zone: zone) },
+            row(L("예상 소요"), "expected_duration_sec", v.expectedDurationSec) { StateFormat.int($0, suffix: L(" 초")) },
+            row(L("응답 시각 (timestamp)"), "timestamp", v.timestamp) { StateFormat.time($0, zone: zone) },
         ]
     }
 
@@ -425,53 +425,53 @@ enum StateCategoryFields {
 
     private static func scheduleRows(_ v: ScheduleValues, listKey: String, windowKey: String, nextKey: String, maxKey: String) -> [StateField] {
         let list = StateField(
-            label: "일정 수",
-            value: v.count == 0 ? "0개 (없음 또는 차가 보내지 않음)" : "\(v.count)개",
+            label: L("일정 수"),
+            value: v.count == 0 ? L("0개 (없음 또는 차가 보내지 않음)") : L("\(v.count)개"),
             presentKeys: v.count == 0 ? [] : [listKey]
         )
         return [
             list,
-            StateField(label: "활성 일정", value: v.count == 0 ? absent : "\(v.enabledCount)개"),
-            StateField(label: "1회성 일정", value: v.count == 0 ? absent : "\(v.oneTimeCount)개"),
-            row("다음 일정 있음 (next_schedule)", nextKey, v.nextSchedule) { StateFormat.yesNo($0, yes: "예", no: "아니오") },
-            StateField(label: "지금 적용 중인 일정 (window)", value: v.hasWindow ? "있음" : absent, presentKeys: v.hasWindow ? [windowKey] : []),
-            row("최대 일정 수", maxKey, v.maxCount) { StateFormat.int($0, suffix: "개") },
+            StateField(label: L("활성 일정"), value: v.count == 0 ? absent : L("\(v.enabledCount)개")),
+            StateField(label: L("1회성 일정"), value: v.count == 0 ? absent : L("\(v.oneTimeCount)개")),
+            row(L("다음 일정 있음 (next_schedule)"), nextKey, v.nextSchedule) { StateFormat.yesNo($0, yes: L("예"), no: L("아니오")) },
+            StateField(label: L("지금 적용 중인 일정 (window)"), value: v.hasWindow ? L("있음") : absent, presentKeys: v.hasWindow ? [windowKey] : []),
+            row(L("최대 일정 수"), maxKey, v.maxCount) { StateFormat.int($0, suffix: L("개")) },
         ]
     }
 
     static func fields(chargeSchedule v: ScheduleValues, zone: TimeZone = .current) -> [StateField] {
         scheduleRows(v, listKey: "charge_schedules", windowKey: "charge_schedule_window", nextKey: "next_schedule", maxKey: "max_num_charge_schedules") + [
-            row("충전 버퍼", "charge_buffer", v.buffer) { StateFormat.rawInt($0) },
-            row("일정 완료 상태 표시", "show_schedule_complete_state", v.showComplete) { StateFormat.yesNo($0, yes: "예", no: "아니오") },
-            row("응답 시각 (timestamp)", "timestamp", v.timestamp) { StateFormat.time($0, zone: zone) },
+            row(L("충전 버퍼"), "charge_buffer", v.buffer) { StateFormat.rawInt($0) },
+            row(L("일정 완료 상태 표시"), "show_schedule_complete_state", v.showComplete) { StateFormat.yesNo($0, yes: L("예"), no: L("아니오")) },
+            row(L("응답 시각 (timestamp)"), "timestamp", v.timestamp) { StateFormat.time($0, zone: zone) },
         ]
     }
 
     static func fields(preconditioningSchedule v: ScheduleValues, zone: TimeZone = .current) -> [StateField] {
         scheduleRows(v, listKey: "precondition_schedules", windowKey: "preconditioning_schedule_window", nextKey: "next_schedule", maxKey: "max_num_precondition_schedules") + [
-            row("응답 시각 (timestamp)", "timestamp", v.timestamp) { StateFormat.time($0, zone: zone) },
+            row(L("응답 시각 (timestamp)"), "timestamp", v.timestamp) { StateFormat.time($0, zone: zone) },
         ]
     }
 
     // MARK: ParentalControls
 
     static func fields(parental v: ParentalValues, zone: TimeZone = .current) -> [StateField] {
-        let yn: (Bool?) -> String = { StateFormat.yesNo($0, yes: "예", no: "아니오") }
+        let yn: (Bool?) -> String = { StateFormat.yesNo($0, yes: L("예"), no: L("아니오")) }
         let mph: (Float?) -> String = { StateFormat.decimal($0, digits: 0, suffix: " mph") }
         return [
-            row("자녀 보호 활성", "parental_controls_active", v.active, yn),
-            row("PIN 설정됨", "parental_controls_pin_set", v.pinSet, yn),
-            StateField(label: "세부 설정", value: v.hasSettings ? "있음" : absent, presentKeys: v.hasSettings ? ["parental_controls_settings"] : []),
-            row("속도 제한 사용", "speed_limit_enabled", v.speedLimitEnabled, yn),
-            row("현재 속도 제한", "current_limit_mph", v.currentLimitMph, mph),
-            row("최대 속도 제한", "max_limit_mph", v.maxLimitMph, mph),
-            row("최소 속도 제한", "min_limit_mph", v.minLimitMph, mph),
-            row("차분한 가속 사용", "chill_acceleration_enabled", v.chillAcceleration, yn),
-            row("안전 설정 필수", "require_safety_settings_enabled", v.requireSafetySettings, yn),
-            row("통금 사용", "curfew_enabled", v.curfewEnabled, yn),
-            row("통금 시작", "curfew_start_time", v.curfewStart) { StateFormat.rawInt($0) },
-            row("통금 종료", "curfew_end_time", v.curfewEnd) { StateFormat.rawInt($0) },
-            row("응답 시각 (timestamp)", "timestamp", v.timestamp) { StateFormat.time($0, zone: zone) },
+            row(L("자녀 보호 활성"), "parental_controls_active", v.active, yn),
+            row(L("PIN 설정됨"), "parental_controls_pin_set", v.pinSet, yn),
+            StateField(label: L("세부 설정"), value: v.hasSettings ? L("있음") : absent, presentKeys: v.hasSettings ? ["parental_controls_settings"] : []),
+            row(L("속도 제한 사용"), "speed_limit_enabled", v.speedLimitEnabled, yn),
+            row(L("현재 속도 제한"), "current_limit_mph", v.currentLimitMph, mph),
+            row(L("최대 속도 제한"), "max_limit_mph", v.maxLimitMph, mph),
+            row(L("최소 속도 제한"), "min_limit_mph", v.minLimitMph, mph),
+            row(L("차분한 가속 사용"), "chill_acceleration_enabled", v.chillAcceleration, yn),
+            row(L("안전 설정 필수"), "require_safety_settings_enabled", v.requireSafetySettings, yn),
+            row(L("통금 사용"), "curfew_enabled", v.curfewEnabled, yn),
+            row(L("통금 시작"), "curfew_start_time", v.curfewStart) { StateFormat.rawInt($0) },
+            row(L("통금 종료"), "curfew_end_time", v.curfewEnd) { StateFormat.rawInt($0) },
+            row(L("응답 시각 (timestamp)"), "timestamp", v.timestamp) { StateFormat.time($0, zone: zone) },
         ]
     }
 }

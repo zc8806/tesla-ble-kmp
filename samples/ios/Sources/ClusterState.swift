@@ -60,26 +60,26 @@ enum ClusterText {
 
     static func lock(_ raw: String?) -> String {
         switch raw {
-        case "LOCKED": return "잠김"
-        case "INTERNAL_LOCKED": return "내부 잠금"
-        case "UNLOCKED": return "잠금 해제됨"
-        case "SELECTIVE_UNLOCKED": return "일부 해제됨"
+        case "LOCKED": return L("잠김")
+        case "INTERNAL_LOCKED": return L("내부 잠금")
+        case "UNLOCKED": return L("잠금 해제됨")
+        case "SELECTIVE_UNLOCKED": return L("일부 해제됨")
         default: return none
         }
     }
 
     static func presence(_ raw: String?) -> String {
         switch raw {
-        case "PRESENT": return "사용자 있음"
-        case "NOT_PRESENT": return "사용자 없음"
+        case "PRESENT": return L("사용자 있음")
+        case "NOT_PRESENT": return L("사용자 없음")
         default: return none
         }
     }
 
     static func sleep(_ raw: String?) -> String {
         switch raw {
-        case "AWAKE": return "깨어 있음"
-        case "ASLEEP": return "잠듦"
+        case "AWAKE": return L("깨어 있음")
+        case "ASLEEP": return L("잠듦")
         default: return none
         }
     }
@@ -87,8 +87,8 @@ enum ClusterText {
 
 /// `LiveState` 와 연결 상태를 클러스터 화면 값으로 줄인다. 차량 없이 시험한다.
 struct ClusterState: Sendable, Equatable {
-    /// 속도를 읽는 공개 API(`getState`, M5)가 아직 없어 값을 지어내지 않는다.
-    let speedText = ClusterText.none
+    /// 最近一次 Drive 读取的原始速度（单位未确认，不换算）。没有读到，或读到的已超过 10 秒，就显示 `—`，不编造数值。
+    let speedText: String
     let gear: ClusterGear?
     let lockText: String
     let presenceText: String
@@ -100,7 +100,9 @@ struct ClusterState: Sendable, Equatable {
     let freshness: String?
     private let closures: [ClusterPart: ClusterClosure]
 
-    init<V: Sendable & Equatable>(live: LiveState, link: LinkState<V>, now: Date) {
+    init<V: Sendable & Equatable>(live: LiveState, link: LinkState<V>, now: Date, drive: StateReading? = nil) {
+        let fresh = drive.map { now.timeIntervalSince($0.at) < 10 } ?? false
+        speedText = fresh ? DriveSummary(reading: drive, now: now).speedText : ClusterText.none
         gear = ClusterGear(raw: live.items[.gear]?.value)
         lockText = ClusterText.lock(live.items[.lock]?.value)
         presenceText = ClusterText.presence(live.items[.presence]?.value)
@@ -115,8 +117,8 @@ struct ClusterState: Sendable, Equatable {
         headline = LinkText.of(link)
         switch (live.lastStatusAt, isStale) {
         case (let last?, false): freshness = Formatting.ago(since: last, now: now)
-        case (let last?, true): freshness = "마지막 수신 \(Formatting.clockText(last))"
-        case (nil, _): freshness = isConnected ? "받은 상태 없음" : nil
+        case (let last?, true): freshness = L("마지막 수신 \(Formatting.clockText(last))")
+        case (nil, _): freshness = isConnected ? L("받은 상태 없음") : nil
         }
     }
 
@@ -125,7 +127,7 @@ struct ClusterState: Sendable, Equatable {
     /// 열린 곳을 색만이 아니라 글자로도 알린다. 모르는 부위가 있으면 모두 닫혔다고 말하지 않고, 트렁크처럼 방송이 안 올 수 있어 방송 기준임을 밝힌다.
     var closureSummary: String {
         let open = ClusterPart.allCases.filter { closure($0) == .open }
-        if !open.isEmpty { return open.map(\.liveKey.label).joined(separator: ", ") + " 열림" }
-        return ClusterPart.allCases.allSatisfy { closure($0) == .closed } ? "방송 기준 모두 닫힘" : ClusterText.none
+        if !open.isEmpty { return open.map(\.liveKey.label).joined(separator: ", ") + L(" 열림") }
+        return ClusterPart.allCases.allSatisfy { closure($0) == .closed } ? L("방송 기준 모두 닫힘") : ClusterText.none
     }
 }

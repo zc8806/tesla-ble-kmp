@@ -39,16 +39,16 @@ enum EnrollmentUpdate: Sendable, Equatable {
     var line: String? {
         switch self {
         case .blocked(let text): return text
-        case .sent: return "요청 보냄 — 중앙 콘솔에 키카드를 대고 화면에서 승인하세요"
-        case .waitingForTap: return "카드 태그 대기 중"
-        case .accepted: return "차량이 승인함 — Infotainment 동기화 확인 중"
-        case .rejected(let why): return "거부: \(why)"
-        case .unknown(let hex): return "모르는 응답 \(hex)"
-        case .failed(let why): return "실패: \(why)"
-        case .timedOut: return "시간 초과 — 등록 여부를 확인합니다"
+        case .sent: return L("요청 보냄 — 중앙 콘솔에 키카드를 대고 화면에서 승인하세요")
+        case .waitingForTap: return L("카드 태그 대기 중")
+        case .accepted: return L("차량이 승인함 — Infotainment 동기화 확인 중")
+        case .rejected(let why): return L("거부: \(why)")
+        case .unknown(let hex): return L("모르는 응답 \(hex)")
+        case .failed(let why): return L("실패: \(why)")
+        case .timedOut: return L("시간 초과 — 등록 여부를 확인합니다")
         case .confirmed(let line), .notConfirmed(let line), .confirmFailed(_, let line): return line
         case .confirming: return nil
-        case .cancelled: return "등록 기다리기를 멈췄습니다(이미 보낸 요청은 되돌릴 수 없음)"
+        case .cancelled: return L("등록 기다리기를 멈췄습니다(이미 보낸 요청은 되돌릴 수 없음)")
         }
     }
 }
@@ -79,7 +79,7 @@ struct EnrollmentPopup: Equatable, Sendable {
         let mark: Mark
     }
 
-    private static let titles = ["등록 요청 보내기", "키카드 태그 + 차량 화면에서 승인", "등록 확인 (3초마다, 최대 2분)"]
+    private static var titles: [String] { [L("등록 요청 보내기"), L("키카드 태그 + 차량 화면에서 승인"), L("등록 확인 (3초마다, 최대 2분)")] }
 
     private(set) var phase = Phase.requesting
     private(set) var attempt = 0
@@ -108,37 +108,37 @@ struct EnrollmentPopup: Equatable, Sendable {
     var progressFraction: Double { min(1, max(0, elapsed / Self.timeout)) }
 
     var progressText: String {
-        "확인 \(attempt)번째 · 경과 \(Self.clockText(elapsed)) / \(Self.clockText(Self.timeout)) · 남은 시간 \(Self.clockText(remaining))"
+        L("확인 \(attempt)번째 · 경과 \(Self.clockText(elapsed)) / \(Self.clockText(Self.timeout)) · 남은 시간 \(Self.clockText(remaining))")
     }
 
     var title: String {
         switch phase {
-        case .requesting, .waitingForCard, .confirming: return "키 등록 중"
-        case .succeeded: return "등록 완료"
-        case .notConfirmed: return "등록이 확인되지 않았습니다"
-        case .failed: return "등록 실패"
-        case .cancelled: return "등록 기다리기를 멈췄습니다"
+        case .requesting, .waitingForCard, .confirming: return L("키 등록 중")
+        case .succeeded: return L("등록 완료")
+        case .notConfirmed: return L("등록이 확인되지 않았습니다")
+        case .failed: return L("등록 실패")
+        case .cancelled: return L("등록 기다리기를 멈췄습니다")
         }
     }
 
     var message: String {
-        if cancelling, isActive { return "멈추는 중…" }
+        if cancelling, isActive { return L("멈추는 중…") }
         switch phase {
         case .requesting:
-            return "등록 요청을 차량에 보내는 중입니다…"
+            return L("등록 요청을 차량에 보내는 중입니다…")
         case .waitingForCard:
-            return "요청을 보냈습니다. 차량 중앙 콘솔에 키카드를 대고, 차량 화면에서 승인하세요."
+            return L("요청을 보냈습니다. 차량 중앙 콘솔에 키카드를 대고, 차량 화면에서 승인하세요.")
         case .confirming:
-            if attempt > 0 { return requestTimedOut ? "요청이 시간 초과였습니다. 등록 여부를 확인하는 중입니다. " + progressText : progressText }
-            return requestTimedOut ? "시간 초과 — 등록 여부를 확인하는 중입니다…" : "차량이 승인했습니다. 등록을 확인하는 중입니다…"
+            if attempt > 0 { return requestTimedOut ? L("요청이 시간 초과였습니다. 등록 여부를 확인하는 중입니다. ") + progressText : progressText }
+            return requestTimedOut ? L("시간 초과 — 등록 여부를 확인하는 중입니다…") : L("차량이 승인했습니다. 등록을 확인하는 중입니다…")
         case .succeeded:
-            return "키가 차량에 등록되었습니다. 4단계 버튼을 쓸 수 있습니다."
+            return L("키가 차량에 등록되었습니다. 4단계 버튼을 쓸 수 있습니다.")
         case .notConfirmed:
-            return "2분 안에 등록이 확인되지 않았습니다. 차량 화면에서 승인했는지 확인한 뒤 '등록 상태 확인'을 누르세요."
+            return L("2분 안에 등록이 확인되지 않았습니다. 차량 화면에서 승인했는지 확인한 뒤 '등록 상태 확인'을 누르세요.")
         case .failed(let why):
-            return "실패: \(why)"
+            return L("실패: \(why)")
         case .cancelled:
-            return "기다리기를 멈췄습니다. 이미 차량에 보낸 요청은 되돌릴 수 없어, 차량 화면의 승인 창이 남아 있을 수 있습니다. 그 뒤 카드를 대면 등록될 수 있으니 '등록 상태 확인'으로 확인하세요."
+            return L("기다리기를 멈췄습니다. 이미 차량에 보낸 요청은 되돌릴 수 없어, 차량 화면의 승인 창이 남아 있을 수 있습니다. 그 뒤 카드를 대면 등록될 수 있으니 '등록 상태 확인'으로 확인하세요.")
         }
     }
 

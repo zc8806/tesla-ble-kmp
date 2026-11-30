@@ -37,7 +37,7 @@ struct KeyControlTab: View {
             titleVisibility: .visible
         ) {
             Button(model.replaceConfirmation.action, role: .destructive) { Task { await model.replaceKey() } }
-            Button("취소", role: .cancel) {}
+            Button(L("취소"), role: .cancel) {}
         } message: {
             Text(model.replaceConfirmation.message)
         }
@@ -47,25 +47,25 @@ struct KeyControlTab: View {
     // MARK: - 단계
 
     private func stepsCard(_ steps: KeyControlSteps) -> some View {
-        Card(title: "단계") {
-            StepRow(number: 1, title: "키", info: steps.key) {
-                Button(steps.key.state == .done ? "다시 불러오기" : "키 만들기/불러오기") { Task { await model.prepareKey() } }
+        Card(title: L("단계")) {
+            StepRow(number: 1, title: L("키"), info: steps.key) {
+                Button(steps.key.state == .done ? L("다시 불러오기") : L("키 만들기/불러오기")) { Task { await model.prepareKey() } }
                     .disabled(!steps.key.buttonEnabled)
                 // SFR-020: 되돌릴 수 없다. 확인 대화상자 뒤에만 지운다.
-                Button("키 삭제 후 다시 만들기", role: .destructive) { model.pendingReplaceConfirm = true }
+                Button(L("키 삭제 후 다시 만들기"), role: .destructive) { model.pendingReplaceConfirm = true }
                     .disabled(!steps.replaceKeyEnabled)
             }
             Divider()
-            StepRow(number: 2, title: "연결", info: steps.connect) {
-                Button(steps.reconnectNeeded ? "연결 끊고 다시 연결" : "연결") { Task { await model.connect() } }
+            StepRow(number: 2, title: L("연결"), info: steps.connect) {
+                Button(steps.reconnectNeeded ? L("연결 끊고 다시 연결") : L("연결")) { Task { await model.connect() } }
                     .disabled(!steps.connect.buttonEnabled)
             }
             Divider()
-            StepRow(number: 3, title: "등록", info: steps.enroll) {
+            StepRow(number: 3, title: L("등록"), info: steps.enroll) {
                 HStack {
-                    Button("키 등록 요청") { model.startEnroll() }
+                    Button(L("키 등록 요청")) { model.startEnroll() }
                         .disabled(!steps.enroll.buttonEnabled)
-                    Button("등록 상태 확인") { Task { await model.checkEnrollment() } }
+                    Button(L("등록 상태 확인")) { Task { await model.checkEnrollment() } }
                         .disabled(!steps.checkEnrollmentEnabled)
                 }
                 if model.inputs.enrollment == .checking {
@@ -85,23 +85,23 @@ struct KeyControlTab: View {
     // MARK: - 상태
 
     private func statusCard(_ steps: KeyControlSteps) -> some View {
-        Card(title: "차량 상태") {
+        Card(title: L("차량 상태")) {
             if let s = model.status {
                 Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
-                    GridRow { Label("잠금", systemImage: "lock").foregroundStyle(.secondary); Text(s.lockText) }
-                    GridRow { Label("트렁크", systemImage: "car.rear").foregroundStyle(.secondary); Text(s.trunkText) }
-                    GridRow { Label("프렁크", systemImage: "car.front.waves.up").foregroundStyle(.secondary); Text(s.frunkText) }
-                    GridRow { Label("수면", systemImage: "moon.zzz").foregroundStyle(.secondary); Text(s.sleepText) }
+                    GridRow { Label(L("잠금"), systemImage: "lock").foregroundStyle(.secondary); Text(s.lockText) }
+                    GridRow { Label(L("트렁크"), systemImage: "car.rear").foregroundStyle(.secondary); Text(s.trunkText) }
+                    GridRow { Label(L("프렁크"), systemImage: "car.front.waves.up").foregroundStyle(.secondary); Text(s.frunkText) }
+                    GridRow { Label(L("수면"), systemImage: "moon.zzz").foregroundStyle(.secondary); Text(s.sleepText) }
                 }
                 .font(.subheadline)
-                Text("마지막 읽음 \(Formatting.clockText(s.at))").font(.caption).foregroundStyle(.secondary)
+                Text(L("마지막 읽음 \(Formatting.clockText(s.at))")).font(.caption).foregroundStyle(.secondary)
             } else {
-                Text("아직 읽지 않았습니다").font(.subheadline).foregroundStyle(.secondary)
+                Text(L("아직 읽지 않았습니다")).font(.subheadline).foregroundStyle(.secondary)
             }
             Button {
                 Task { await model.refreshStatus() }
             } label: {
-                Label("상태 새로고침", systemImage: "arrow.clockwise")
+                Label(L("상태 새로고침"), systemImage: "arrow.clockwise")
             }
             .buttonStyle(.bordered)
             .disabled(!steps.refreshStatusEnabled)
@@ -114,10 +114,10 @@ struct KeyControlTab: View {
 
     private func controlCard(_ steps: KeyControlSteps) -> some View {
         let enabled = steps.control.buttonEnabled
-        return Card(title: "제어") {
+        return Card(title: L("제어")) {
             StepHint(info: steps.control)
             ForEach(ControlButton.Group.primary, id: \.self) { group($0, enabled: enabled) }
-            DisclosureGroup("다른 차종 (Model X, Cybertruck)", isExpanded: $showOtherModels) {
+            DisclosureGroup(L("다른 차종 (Model X, Cybertruck)"), isExpanded: $showOtherModels) {
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(ControlButton.Group.otherModels, id: \.self) { group($0, enabled: enabled) }
                 }
@@ -125,7 +125,7 @@ struct KeyControlTab: View {
             }
             .font(.subheadline)
             infotainmentSection(enabled: InfotainmentControl.enabled(model.inputs))
-            Text("경적·조명·창문·미디어 등 나머지 Infotainment 명령은 M5에서 이어서 추가됩니다.").font(.caption).foregroundStyle(.secondary)
+            Text(L("경적·조명·창문·미디어 등 나머지 Infotainment 명령은 M5에서 이어서 추가됩니다.")).font(.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -153,7 +153,7 @@ struct KeyControlTab: View {
                         }
                     }
                     if model.info.unconfirmed.contains(category) {
-                        Text("\(category.unconfirmedText) — '\(category.readLabel)'로 확인하세요(다시 보내지 않습니다)")
+                        Text(L("\(category.unconfirmedText) — '\(category.readLabel)'로 확인하세요(다시 보내지 않습니다)"))
                             .font(.footnote).foregroundStyle(.red)
                     }
                     if let reading = model.info.readings[category] { readout(reading) }
@@ -167,11 +167,11 @@ struct KeyControlTab: View {
             ForEach(reading.fields, id: \.label) { MonoSmall("\($0.label): \($0.value)") }
             MonoSmall("timestamp: \(reading.timestampText)")
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                Text("읽은 시각 \(Formatting.clockText(reading.at)) (\(Formatting.ago(since: reading.at, now: context.date)))")
+                Text(L("읽은 시각 \(Formatting.clockText(reading.at)) (\(Formatting.ago(since: reading.at, now: context.date)))"))
                     .font(.caption).foregroundStyle(.secondary)
             }
             if reading.sameTimestampAsPrevious {
-                Text("timestamp가 그대로입니다: 새로 잰 값이라고 단정할 수 없습니다").font(.caption).foregroundStyle(.secondary)
+                Text(L("timestamp가 그대로입니다: 새로 잰 값이라고 단정할 수 없습니다")).font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -198,9 +198,9 @@ struct KeyControlTab: View {
     // MARK: - 결과
 
     private var resultsCard: some View {
-        Card(title: "결과 (최신이 위)") {
+        Card(title: L("결과 (최신이 위)")) {
             if model.results.isEmpty {
-                Text("아직 없습니다").font(.subheadline).foregroundStyle(.secondary)
+                Text(L("아직 없습니다")).font(.subheadline).foregroundStyle(.secondary)
             } else {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     ForEach(model.results) { line in
@@ -211,7 +211,7 @@ struct KeyControlTab: View {
                         }
                     }
                 }
-                Button("결과 지우기", role: .destructive) { model.clearResults() }.font(.footnote)
+                Button(L("결과 지우기"), role: .destructive) { model.clearResults() }.font(.footnote)
             }
         }
     }
@@ -306,13 +306,13 @@ private struct EnrollmentPopupView: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             if popup.isActive {
-                Button("취소", role: .cancel, action: onCancel)
+                Button(L("취소"), role: .cancel, action: onCancel)
                     .buttonStyle(.bordered)
                     .disabled(!popup.canCancel)
-                Text("취소하면 기다리기를 멈춥니다. 이미 보낸 요청은 차량에서 되돌릴 수 없습니다.")
+                Text(L("취소하면 기다리기를 멈춥니다. 이미 보낸 요청은 차량에서 되돌릴 수 없습니다."))
                     .font(.caption).foregroundStyle(.secondary)
             } else {
-                Button("닫기", action: onClose).buttonStyle(.borderedProminent)
+                Button(L("닫기"), action: onClose).buttonStyle(.borderedProminent)
             }
         }
         .padding(20)

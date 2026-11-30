@@ -14,9 +14,9 @@ enum Formatting {
     static func ago(since: Date, now: Date) -> String {
         let s = max(0, Int(now.timeIntervalSince(since)))
         switch s {
-        case ..<60: return "\(s)초 전"
-        case ..<3_600: return "\(s / 60)분 \(s % 60)초 전"
-        default: return "\(s / 3_600)시간 \((s % 3_600) / 60)분 전"
+        case ..<60: return L("\(s)초 전")
+        case ..<3_600: return L("\(s / 60)분 \(s % 60)초 전")
+        default: return L("\(s / 3_600)시간 \((s % 3_600) / 60)분 전")
         }
     }
 }
@@ -94,7 +94,7 @@ private struct CommandConfirmation: ViewModifier {
                 Button(button.confirmation?.action ?? button.title, role: .destructive) {
                     Task { await model.runConfirmed(button) }
                 }
-                Button("취소", role: .cancel) {}
+                Button(L("취소"), role: .cancel) {}
             } message: { button in
                 Text(button.confirmation?.message ?? "")
             }

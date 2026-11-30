@@ -5,8 +5,8 @@ import Foundation
 // 라이브러리 호출 순서의 정본: `documents/md/15-lib-commands.md` §Call order, `14-lib-reading-state.md` A8.2, `16-lib-errors.md` §Per-command re-query.
 // 값(`VehicleData`)은 화면에만 가고 줄(로그)에는 가지 않는다(FR-112).
 
-private let readClimateLabel = "공조 상태 읽기"
-private let readChargeLabel = "충전 상태 읽기"
+private let readClimateLabel = L("공조 상태 읽기")
+private let readChargeLabel = L("충전 상태 읽기")
 private let noValue = "—"
 
 /// 명령이 바꾸는 상태 범주. 명령 뒤 재조회와 읽기 버튼이 `getState(category)` 를 쓴다(`StateCategory.climate` / `.charge`).
@@ -15,8 +15,8 @@ enum InfoCategory: CaseIterable, Sendable, Hashable {
 
     var title: String {
         switch self {
-        case .climate: return "공조"
-        case .charge: return "충전"
+        case .climate: return L("공조")
+        case .charge: return L("충전")
         }
     }
 
@@ -29,8 +29,8 @@ enum InfoCategory: CaseIterable, Sendable, Hashable {
 
     var unconfirmedText: String {
         switch self {
-        case .climate: return "공조 결과 미확인"
-        case .charge: return "충전 결과 미확인"
+        case .climate: return L("공조 결과 미확인")
+        case .charge: return L("충전 결과 미확인")
         }
     }
 }
@@ -44,11 +44,11 @@ enum InfoCommand: CaseIterable, Sendable, Hashable, Identifiable {
 
     var label: String {
         switch self {
-        case .climateOn: return "공조 켜기"
-        case .climateOff: return "공조 끄기"
+        case .climateOn: return L("공조 켜기")
+        case .climateOff: return L("공조 끄기")
         case .readClimate: return readClimateLabel
-        case .chargeStart: return "충전 시작"
-        case .chargeStop: return "충전 중지"
+        case .chargeStart: return L("충전 시작")
+        case .chargeStop: return L("충전 중지")
         case .readCharge: return readChargeLabel
         }
     }
@@ -76,7 +76,7 @@ enum InfoCommand: CaseIterable, Sendable, Hashable, Identifiable {
 
 /// 버튼 활성 규칙: 4단계 규칙과 같다. 세션은 누르면 시작하므로 입력에 세션 항목이 없다.
 enum InfotainmentControl {
-    static let sectionTitle = "Infotainment (공조·충전)"
+    static var sectionTitle: String { L("Infotainment (공조·충전)") }
 
     static func enabled(_ i: KeyControlInputs) -> Bool { KeyControlSteps(i).control.buttonEnabled }
 
@@ -219,10 +219,10 @@ enum InfotainmentRunner {
     static func resultText<Value>(_ cmd: InfoCommand, _ outcome: InfoOutcome<Value>) -> String {
         let word: String
         switch outcome.kind {
-        case .success: word = "성공"
-        case .uncertain: word = "불확실"
-        case .failure: word = "실패"
-        case .notSent: word = "보내지 않음"
+        case .success: word = L("성공")
+        case .uncertain: word = L("불확실")
+        case .failure: word = L("실패")
+        case .notSent: word = L("보내지 않음")
         }
         let type = outcome.errorType.map { " (\($0))" } ?? ""
         let head = "\(word)\(type) \(outcome.durationMs) ms"
@@ -240,15 +240,15 @@ enum InfotainmentRunner {
 
     private static func uncertainNote(_ cmd: InfoCommand) -> String {
         cmd.isRead
-            ? "값을 확인하지 못했습니다. 조회는 차량을 바꾸지 않으니 다시 읽어도 됩니다. 마지막 값은 그대로 둡니다"
-            : "차량이 실행했을 수 있습니다. 다시 보내지 않습니다. '\(cmd.category.readLabel)'로 상태를 확인하세요"
+            ? L("값을 확인하지 못했습니다. 조회는 차량을 바꾸지 않으니 다시 읽어도 됩니다. 마지막 값은 그대로 둡니다")
+            : L("차량이 실행했을 수 있습니다. 다시 보내지 않습니다. '\(cmd.category.readLabel)'로 상태를 확인하세요")
     }
 
     private static func failureNote(_ type: String?) -> String? {
         switch type {
-        case "InfotainmentRejected": return "차량이 거부했습니다"
-        case "NoSession": return "세션이 없어 보내지 않았습니다"
-        case "KeyNotPaired": return "이 키가 차량에 등록되어 있지 않습니다"
+        case "InfotainmentRejected": return L("차량이 거부했습니다")
+        case "NoSession": return L("세션이 없어 보내지 않았습니다")
+        case "KeyNotPaired": return L("이 키가 차량에 등록되어 있지 않습니다")
         default: return nil
         }
     }
@@ -256,16 +256,16 @@ enum InfotainmentRunner {
     private static func notSentNote(_ reason: InfoNotSentReason?) -> String? {
         switch reason {
         case .asleep:
-            return "차량이 자고 있습니다. 앱은 차를 자동으로 깨우지 않습니다. 문 그룹의 깨우기 버튼으로 깨우고, 상태 카드가 깨어 있음으로 바뀌면 다시 누르세요"
+            return L("차량이 자고 있습니다. 앱은 차를 자동으로 깨우지 않습니다. 문 그룹의 깨우기 버튼으로 깨우고, 상태 카드가 깨어 있음으로 바뀌면 다시 누르세요")
         case .sleepUnknown:
-            return "수면 상태를 알 수 없어 보내지 않았습니다. 상태 새로고침 뒤 다시 누르세요"
+            return L("수면 상태를 알 수 없어 보내지 않았습니다. 상태 새로고침 뒤 다시 누르세요")
         case .sleepReadFailed:
-            return "수면 상태를 읽지 못해 보내지 않았습니다"
+            return L("수면 상태를 읽지 못해 보내지 않았습니다")
         case .sessionFailed(let type):
             switch type {
-            case "KeyNotPaired": return "이 키가 차량에 등록되어 있지 않아 보내지 않았습니다"
-            case "Locked": return "폰을 잠금 해제한 뒤 다시 누르세요(보내지 않음)"
-            default: return "Infotainment 세션을 시작하지 못해 보내지 않았습니다"
+            case "KeyNotPaired": return L("이 키가 차량에 등록되어 있지 않아 보내지 않았습니다")
+            case "Locked": return L("폰을 잠금 해제한 뒤 다시 누르세요(보내지 않음)")
+            default: return L("Infotainment 세션을 시작하지 못해 보내지 않았습니다")
             }
         case nil:
             return nil
@@ -277,8 +277,8 @@ enum InfotainmentRunner {
 
     static func droppedText(_ cmd: InfoCommand) -> String {
         cmd.isRead
-            ? "연결이 바뀌어 결과를 버렸습니다"
-            : "연결이 바뀌어 결과를 버렸습니다. 차량이 실행했을 수 있으니 다시 연결한 뒤 상태를 읽으세요"
+            ? L("연결이 바뀌어 결과를 버렸습니다")
+            : L("연결이 바뀌어 결과를 버렸습니다. 차량이 실행했을 수 있으니 다시 연결한 뒤 상태를 읽으세요")
     }
 }
 

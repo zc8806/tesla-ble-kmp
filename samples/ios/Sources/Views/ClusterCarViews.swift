@@ -46,8 +46,8 @@ struct CarWithCallouts: View {
             ClusterCar(photo: photo, state: state).opacity(state.isStale ? 0.4 : 1)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("차량 상태: \(state.closureSummary)")
-        .accessibilityHint("항목별 시각을 엽니다")
+        .accessibilityLabel(L("차량 상태: \(state.closureSummary)"))
+        .accessibilityHint(L("항목별 시각을 엽니다"))
         .overlay { GeometryReader { geo in callouts(geo.size) } }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -55,8 +55,8 @@ struct CarWithCallouts: View {
     private func callouts(_ size: CGSize) -> some View {
         ZStack {
             lockCallout(size)
-            textCallout(QuickControls.frunk, part: .frunk, top: "열기", bottom: "전면", size: size)
-            textCallout(QuickControls.trunk, part: .trunk, top: "열기/닫기", bottom: "트렁크", size: size)
+            textCallout(QuickControls.frunk, part: .frunk, top: L("열기"), bottom: L("전면"), size: size)
+            textCallout(QuickControls.trunk, part: .trunk, top: L("열기/닫기"), bottom: L("트렁크"), size: size)
             chargePort(size)
         }
         .frame(width: size.width, height: size.height)

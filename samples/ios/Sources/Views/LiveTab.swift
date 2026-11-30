@@ -5,17 +5,19 @@ struct LiveTab: View {
     @ObservedObject var monitor: MonitorModel
     @ObservedObject var continuity: ScreenContinuity
     @State private var now = Date()
+    /// 连接成功时的开场动画（0 → 200 → 0）正在显示的值；`nil` 表示没在播，显示真实速度。
+    @State private var sweep: Double?
 
     var body: some View {
-        let state = ClusterState(live: monitor.live, link: monitor.link, now: now)
+        let state = ClusterState(live: monitor.live, link: monitor.link, now: now, drive: monitor.diagnostics.lastDrive)
         VStack(spacing: 8) {
             header(state)
             VStack(spacing: 2) {
                 gearRow(state.gear)
-                Text(state.speedText)
+                AnimatedSpeed(text: state.speedText, sweep: sweep)
                     .font(.system(size: 88, weight: .bold, design: .rounded).monospacedDigit())
                     .accessibilityIdentifier("clusterSpeed")
-                Text("km/h").font(.subheadline).foregroundStyle(.secondary)
+                Text(StateDiagnostics.unitUnknown).font(.subheadline).foregroundStyle(.secondary)
                 Text(state.lockText).font(.subheadline).foregroundStyle(.secondary).padding(.top, 4)
             }
             .opacity(state.isStale ? 0.4 : 1)
@@ -24,8 +26,8 @@ struct LiveTab: View {
             }
             .buttonStyle(.plain)
             .opacity(state.isStale ? 0.4 : 1)
-            .accessibilityLabel("차량 상태: \(state.closureSummary)")
-            .accessibilityHint("항목별 시각을 엽니다")
+            .accessibilityLabel(L("차량 상태: \(state.closureSummary)"))
+            .accessibilityHint(L("항목별 시각을 엽니다"))
             footer(state).opacity(state.isStale ? 0.4 : 1)
         }
         .padding(.horizontal, 16)
@@ -36,6 +38,21 @@ struct LiveTab: View {
         .toolbar(.hidden, for: .navigationBar)
         .tickingNow($now)
         .clusterSheets(monitor: monitor, continuity: continuity)
+        .onChange(of: monitor.isConnected) { if $0 { playSweep() } }
+    }
+
+    /// 开场动画：1 秒升到 200，1 秒回到 0，然后交还给真实速度。
+    private func playSweep() {
+        sweep = 0
+        Task { @MainActor in
+            // 先让 0 画出来一帧：数字视图刚插入的那一帧不做插值，同一帧里设 200 会直接跳到 200。
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            withAnimation(.easeInOut(duration: 1)) { sweep = 200 }
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            withAnimation(.easeInOut(duration: 1)) { sweep = 0 }
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            sweep = nil
+        }
     }
 
     private func header(_ state: ClusterState) -> some View {
@@ -47,7 +64,7 @@ struct LiveTab: View {
     private func footer(_ state: ClusterState) -> some View {
         VStack(spacing: 6) {
             Text(state.closureSummary).font(.subheadline.weight(.semibold))
-                .foregroundStyle(state.closureSummary.hasSuffix("열림") ? Color.red : .secondary)
+                .foregroundStyle(state.closureSummary.hasSuffix(L("열림")) ? Color.red : .secondary)
                 .multilineTextAlignment(.center)
             HStack {
                 Label(state.presenceText, systemImage: "person.fill")
@@ -57,7 +74,7 @@ struct LiveTab: View {
             .font(.footnote).foregroundStyle(.secondary)
             Divider()
             Button { continuity.showsDetail = true } label: {
-                Text(monitor.live.recent.first.map { "\(Formatting.clockText($0.at))  \($0.text)" } ?? "최근 이벤트 없음")
+                Text(monitor.live.recent.first.map { "\(Formatting.clockText($0.at))  \($0.text)" } ?? L("최근 이벤트 없음"))
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -81,7 +98,7 @@ struct ClusterHeader: View {
             .font(.footnote).foregroundStyle(.secondary)
             Spacer()
             Button(action: onSettings) { Image(systemName: "gearshape.fill") }
-                .accessibilityLabel("VIN과 연결 설정")
+                .accessibilityLabel(L("VIN과 연결 설정"))
         }
     }
 }
@@ -99,7 +116,7 @@ struct ClusterGearRow: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("기어 \(gear?.letter ?? ClusterText.none)")
+        .accessibilityLabel(L("기어 \(gear?.letter ?? ClusterText.none)"))
     }
 }
 
@@ -128,34 +145,44 @@ struct ClusterSettingsSheet: View {
     @State private var vinText = ""
     @State private var vinError = false
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(AppLanguage.storageKey) private var language = AppLanguage.korean.rawValue
 
     var body: some View {
         NavigationStack {
             Form {
                 Section { LinkBanner(monitor: monitor).listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
-                Section("차량") {
+                // 두 언어로 같이 적어, 지금 어느 언어든 찾을 수 있게 한다.
+                Section(header: Text(verbatim: "언어 · 语言")) {
+                    Picker(selection: $language) {
+                        ForEach(AppLanguage.allCases) { Text(verbatim: $0.displayName).tag($0.rawValue) }
+                    } label: {
+                        Text(verbatim: "언어 · 语言")
+                    }
+                    .pickerStyle(.segmented)
+                }
+                Section(L("차량")) {
                     if let masked = monitor.maskedVin {
-                        Text("저장된 VIN: \(masked)")
+                        Text(L("저장된 VIN: \(masked)"))
                     } else {
-                        TextField("VIN (17자, 한 번만 입력하면 저장됩니다)", text: $vinText)
+                        TextField(L("VIN (17자, 한 번만 입력하면 저장됩니다)"), text: $vinText)
                             .textInputAutocapitalization(.characters)
                             .autocorrectionDisabled()
-                        if vinError { Text("VIN 형식이 맞지 않습니다").font(.footnote).foregroundStyle(.red) }
-                        Button("VIN 저장") { vinError = !monitor.saveVin(vinText) }
+                        if vinError { Text(L("VIN 형식이 맞지 않습니다")).font(.footnote).foregroundStyle(.red) }
+                        Button(L("VIN 저장")) { vinError = !monitor.saveVin(vinText) }
                     }
-                    Button("연결") { _ = monitor.connect() }
+                    Button(L("연결")) { _ = monitor.connect() }
                         .disabled(monitor.savedVin == nil)
-                    Button("연결 끊기", role: .destructive) { Task { await monitor.disconnect() } }
-                    Button("VIN 지우기", role: .destructive) { Task { await monitor.clearVin() } }
+                    Button(L("연결 끊기"), role: .destructive) { Task { await monitor.disconnect() } }
+                    Button(L("VIN 지우기"), role: .destructive) { Task { await monitor.clearVin() } }
                         .disabled(monitor.savedVin == nil)
                     if monitor.isStopped {
-                        Text("자동 재연결이 멈춰 있습니다. 연결 버튼을 누르면 다시 시작합니다.").font(.footnote)
+                        Text(L("자동 재연결이 멈춰 있습니다. 연결 버튼을 누르면 다시 시작합니다.")).font(.footnote)
                     }
                 }
             }
-            .navigationTitle("VIN과 연결")
+            .navigationTitle(L("VIN과 연결"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("닫기") { dismiss() } }
+            .toolbar { Button(L("닫기")) { dismiss() } }
         }
     }
 }
@@ -168,9 +195,9 @@ struct ClusterDetailSheet: View {
     var body: some View {
         NavigationStack {
             ClusterDetailForm(monitor: monitor)
-                .navigationTitle("차량 상태")
+                .navigationTitle(L("차량 상태"))
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar { Button("닫기") { dismiss() } }
+                .toolbar { Button(L("닫기")) { dismiss() } }
         }
     }
 }
@@ -182,30 +209,59 @@ struct ClusterDetailForm: View {
 
     var body: some View {
         Form {
-            Section("차량 상태 (방송 또는 조회)") {
+            Section(L("차량 상태 (방송 또는 조회)")) {
                 if let last = monitor.live.lastStatusAt {
-                    Text("마지막 수신 \(Formatting.clockText(last)) (\(Formatting.ago(since: last, now: now)))").font(.footnote)
+                    Text(L("마지막 수신 \(Formatting.clockText(last)) (\(Formatting.ago(since: last, now: now)))")).font(.footnote)
                 } else {
-                    Text("아직 받은 상태가 없습니다").font(.footnote)
+                    Text(L("아직 받은 상태가 없습니다")).font(.footnote)
                 }
                 ForEach(LiveItemKey.allCases, id: \.self) { key in
                     LabeledContent(key.label) {
                         if let item = monitor.live.items[key] {
-                            Text("\(item.value)  ·  \(item.changed ? "바뀜" : "처음 관측") \(Formatting.clockText(item.since))")
+                            Text("\(item.value)  ·  \(item.changed ? L("바뀜") : L("처음 관측")) \(Formatting.clockText(item.since))")
                                 .font(.footnote)
                         } else {
                             Text(ClusterText.none)
                         }
                     }
                 }
-                Text("참고: 실내 버튼으로 트렁크를 열고 닫으면 방송이 오지 않을 수 있습니다. 트렁크는 Query 탭의 vehicleStatus() 로 확인하세요.")
+                Text(L("참고: 실내 버튼으로 트렁크를 열고 닫으면 방송이 오지 않을 수 있습니다. 트렁크는 Query 탭의 vehicleStatus() 로 확인하세요."))
                     .font(.footnote)
             }
-            Section("최근 이벤트 (바뀐 것, 인증 요청, 알 수 없는 방송)") {
-                if monitor.live.recent.isEmpty { Text("없음").font(.footnote) }
+            Section(L("최근 이벤트 (바뀐 것, 인증 요청, 알 수 없는 방송)")) {
+                if monitor.live.recent.isEmpty { Text(L("없음")).font(.footnote) }
                 ForEach(monitor.live.recent) { MonoSmall("\(Formatting.clockText($0.at))  \($0.text)") }
             }
         }
         .tickingNow($now)
     }
+}
+
+/// 速度数字像车机那样连续滚动：新值到来时，从旧值经过中间每个整数平滑过渡到新值，而不是直接跳变。
+/// 读取间隔约 0.1~0.2 秒，过渡时长取稍长一点（0.3 秒），新值在过渡中途到来时会从当前显示值接着过渡，不会回跳。
+struct AnimatedSpeed: View {
+    let text: String
+    /// 开场动画的值。有值时显示它（动画由调用方的 withAnimation 驱动），不看 `text`。
+    var sweep: Double? = nil
+
+    var body: some View {
+        if let sweep {
+            SpeedDigits(value: sweep)
+        } else if let value = Double(text) {
+            SpeedDigits(value: value).animation(.easeOut(duration: 0.3), value: value)
+        } else {
+            Text(text) // 没有数值（"—"）时不做动画
+        }
+    }
+}
+
+/// SwiftUI 每一帧把 `value` 插值后重画，显示四舍五入后的整数。
+private struct SpeedDigits: View, Animatable {
+    var value: Double
+    var animatableData: Double {
+        get { value }
+        set { value = newValue }
+    }
+
+    var body: some View { Text(String(Int(value.rounded()))) }
 }

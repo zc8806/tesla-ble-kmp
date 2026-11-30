@@ -6,17 +6,17 @@ enum LiveItemKey: CaseIterable, Sendable {
 
     var label: String {
         switch self {
-        case .lock: return "잠금"
-        case .gear: return "기어"
-        case .presence: return "사용자 존재"
-        case .sleep: return "수면"
-        case .driverDoor: return "운전석 문"
-        case .passengerDoor: return "조수석 문"
-        case .rearDriverDoor: return "뒤 운전석 문"
-        case .rearPassengerDoor: return "뒤 조수석 문"
-        case .frunk: return "프렁크"
-        case .trunk: return "트렁크"
-        case .chargePort: return "충전 포트"
+        case .lock: return L("잠금")
+        case .gear: return L("기어")
+        case .presence: return L("사용자 존재")
+        case .sleep: return L("수면")
+        case .driverDoor: return L("운전석 문")
+        case .passengerDoor: return L("조수석 문")
+        case .rearDriverDoor: return L("뒤 운전석 문")
+        case .rearPassengerDoor: return L("뒤 조수석 문")
+        case .frunk: return L("프렁크")
+        case .trunk: return L("트렁크")
+        case .chargePort: return L("충전 포트")
         }
     }
 }
@@ -77,9 +77,9 @@ enum LiveReducer {
         switch event.kind {
         case .status(let snapshot): return reduceStatus(state, snapshot, now: now)
         case .authenticationRequest(let level, let reasons):
-            return withRecent(state, now, "인증 요청 level=\(level) reasons=\(LogLine.listText(reasons))")
+            return withRecent(state, now, L("인증 요청 level=\(level) reasons=\(LogLine.listText(reasons))"))
         case .unrecognized:
-            return withRecent(state, now, "알 수 없는 방송 unknownFields=\(LogLine.listText(event.unknownFields))")
+            return withRecent(state, now, L("알 수 없는 방송 unknownFields=\(LogLine.listText(event.unknownFields))"))
         }
     }
 

@@ -87,15 +87,15 @@ enum StateFault: Equatable, Sendable {
     var text: String {
         switch self {
         case .responseTooLarge:
-            return "차량이 응답했지만 응답이 너무 커서 데이터가 오지 않았습니다(RESPONSE_MTU_EXCEEDED). 차량은 닿는 상태입니다"
+            return L("차량이 응답했지만 응답이 너무 커서 데이터가 오지 않았습니다(RESPONSE_MTU_EXCEEDED). 차량은 닿는 상태입니다")
         case .noReply(let afterSend):
             return afterSend
-                ? "시간 안에 응답이 없습니다(수면 중이거나, 응답이 사라졌거나, 링크가 끊겼을 수 있습니다). \(TimeoutNote.read(afterSend: true))"
-                : "시간이 다했습니다. \(TimeoutNote.read(afterSend: false))"
+                ? L("시간 안에 응답이 없습니다(수면 중이거나, 응답이 사라졌거나, 링크가 끊겼을 수 있습니다). \(TimeoutNote.read(afterSend: true))")
+                : L("시간이 다했습니다. \(TimeoutNote.read(afterSend: false))")
         case .noSession:
-            return "Infotainment 세션이 없어 보내지 않았습니다. 다시 누르면 세션을 새로 시작합니다"
+            return L("Infotainment 세션이 없어 보내지 않았습니다. 다시 누르면 세션을 새로 시작합니다")
         case .other(let name):
-            return "오류: \(name)"
+            return L("오류: \(name)")
         }
     }
 }
@@ -119,13 +119,13 @@ enum NotSentReason: Equatable, Sendable {
     var text: String {
         switch self {
         case .asleep:
-            return "차량이 수면 중입니다. 요청을 보내지 않았습니다"
+            return L("차량이 수면 중입니다. 요청을 보내지 않았습니다")
         case .sleepUnknown:
-            return "수면 상태를 알 수 없습니다(UNKNOWN). 요청을 보내지 않았습니다"
+            return L("수면 상태를 알 수 없습니다(UNKNOWN). 요청을 보내지 않았습니다")
         case .sleepReadFailed(let f):
-            return "수면 상태를 읽지 못해 요청을 보내지 않았습니다. \(f.text)"
+            return L("수면 상태를 읽지 못해 요청을 보내지 않았습니다. \(f.text)")
         case .sessionFailed(let f):
-            return "Infotainment 세션을 시작하지 못해 요청을 보내지 않았습니다. \(f.text)"
+            return L("Infotainment 세션을 시작하지 못해 요청을 보내지 않았습니다. \(f.text)")
         }
     }
 }
@@ -148,10 +148,10 @@ enum StateOutcome: Equatable, Sendable {
 
     var text: String {
         switch self {
-        case .success: return "성공"
-        case .uncertain(let f): return "불확실: \(f.text). 다시 보내지 않았습니다"
-        case .failure(let f): return "실패: \(f.text)"
-        case .notSent(let r): return "보내지 않음: \(r.text)"
+        case .success: return L("성공")
+        case .uncertain(let f): return L("불확실: \(f.text). 다시 보내지 않았습니다")
+        case .failure(let f): return L("실패: \(f.text)")
+        case .notSent(let r): return L("보내지 않음: \(r.text)")
         }
     }
 }
@@ -286,7 +286,7 @@ struct StateInputs: Sendable, Equatable {
 
 enum StateDiagnostics {
     static let absent = "—"
-    static let unitUnknown = "단위 미확인"
+    static var unitUnknown: String { L("단위 미확인") }
 
     // MARK: 버튼
 
@@ -302,15 +302,15 @@ enum StateDiagnostics {
 
     /// 버튼이 꺼진 이유(켜져 있으면 `nil`). 실험 버튼은 수면을 따지지 않는다.
     static func disabledHint(_ i: StateInputs, experiment: Bool = false) -> String? {
-        if i.busy { return "조회 중입니다" }
-        if !i.connected { return "차량에 연결되어 있지 않습니다" }
-        if !i.hasKey { return "키 없이 연결되었습니다. 연결을 끊고 다시 연결하세요" }
-        if !i.enrolled { return "등록된 키가 필요합니다. 키·제어 탭에서 등록을 확인하세요" }
+        if i.busy { return L("조회 중입니다") }
+        if !i.connected { return L("차량에 연결되어 있지 않습니다") }
+        if !i.hasKey { return L("키 없이 연결되었습니다. 연결을 끊고 다시 연결하세요") }
+        if !i.enrolled { return L("등록된 키가 필요합니다. 키·제어 탭에서 등록을 확인하세요") }
         if experiment { return nil }
         switch i.sleep {
         case "AWAKE": return nil
-        case "ASLEEP": return "차량이 수면 중입니다. 일반 버튼은 꺼 둡니다(실험 버튼은 수면 확인을 건너뜁니다)"
-        default: return "수면 상태를 아직 모릅니다(UNKNOWN). 다음 vehicleStatus() 결과를 기다립니다"
+        case "ASLEEP": return L("차량이 수면 중입니다. 일반 버튼은 꺼 둡니다(실험 버튼은 수면 확인을 건너뜁니다)")
+        default: return L("수면 상태를 아직 모릅니다(UNKNOWN). 다음 vehicleStatus() 결과를 기다립니다")
         }
     }
 
@@ -404,6 +404,8 @@ final class StateDiagnosticsModel: ObservableObject {
     private var generation = 0
     /// 이 모델이 열어 둔 키 문(`KeyOperationGate`) 수. 다른 동작이 있는지 가를 때 내 것은 뺀다.
     private var ownOperations = 0
+    /// `pollDrive` 正在跑。
+    private var polling = false
 
     init(
         backend: StateDiagnosticsBackend, gate: KeyOperationGate,
@@ -450,14 +452,17 @@ final class StateDiagnosticsModel: ObservableObject {
     /// 순서: `vehicleStatus()`(수면) → `startSession(INFOTAINMENT)` → `getState` 한 번. 다시 보내지 않고 `wakeUp()` 을 부르지 않는다.
     func run(_ category: DiagnosticCategory, ignoringSleep: Bool) async {
         guard running == nil else { return } // 두 번 누름
+        // 首页速度的自动 Drive 读取正在跑：等它结束（通常不到 1 秒），不丢掉这次点击。
+        while polling { try? await Task.sleep(nanoseconds: 100_000_000) }
+        guard running == nil else { return }
         let ready = ignoringSleep ? StateDiagnostics.experimentEnabled(inputs) : StateDiagnostics.buttonsEnabled(inputs)
         guard ready else {
-            notice = StateDiagnostics.disabledHint(inputs, experiment: ignoringSleep) ?? "지금은 조회할 수 없습니다"
+            notice = StateDiagnostics.disabledHint(inputs, experiment: ignoringSleep) ?? L("지금은 조회할 수 없습니다")
             return
         }
         // 키를 바꾸는 중이거나 다른 탭의 키 동작이 도는 중이면 시작하지 않는다.
         if otherOperationRunning() || gate.activeOperations > ownOperations || !gate.beginOperation() {
-            notice = "다른 키 동작이 진행 중이라 지금은 조회하지 않습니다. 끝난 뒤 다시 누르세요"
+            notice = L("다른 키 동작이 진행 중이라 지금은 조회하지 않습니다. 끝난 뒤 다시 누르세요")
             return
         }
         ownOperations += 1
@@ -466,7 +471,7 @@ final class StateDiagnosticsModel: ObservableObject {
             gate.endOperation()
         }
         guard let link = backend.open() else {
-            notice = "차량에 연결되어 있지 않습니다"
+            notice = L("차량에 연결되어 있지 않습니다")
             return
         }
         notice = nil
@@ -489,6 +494,33 @@ final class StateDiagnosticsModel: ObservableObject {
         running = nil
         inputs.busy = false
         backend.writeLog(reading.logEntry, startedAt: startedStamp)
+    }
+
+    /// 首页速度的自动读取：车醒着且钥匙已登记时读一次 Drive，只更新 `lastDrive`。读了返回 true，条件不满足跳过返回 false。
+    /// 不改 Query 页的结果（`reading`）、提示（`notice`），也不写日志（高频读取会刷满日志）。
+    /// 不再单独问休眠状态（省一趟蓝牙往返）：用监控定时 vehicleStatus() 得到的 `inputs.sleep`。
+    @discardableResult
+    func pollDrive() async -> Bool {
+        guard running == nil, !polling, !gate.isReplaceWanted, StateDiagnostics.buttonsEnabled(inputs), !otherOperationRunning(),
+              gate.activeOperations == ownOperations, gate.beginOperation() else { return false }
+        ownOperations += 1
+        polling = true
+        defer {
+            polling = false
+            ownOperations -= 1
+            gate.endOperation()
+        }
+        guard let link = backend.open() else { return false }
+        let started = generation
+        let startedAt = Date()
+        let (outcome, fields) = await execute(link, .drive, ignoringSleep: true, generation: started)
+        // 连接变了，这个结果属于旧连接。
+        guard started == generation, outcome == .success else { return true }
+        lastDrive = StateReading(
+            category: .drive, outcome: outcome, at: Date(),
+            durationMs: max(0, Int((Date().timeIntervalSince(startedAt) * 1000).rounded())), fields: fields
+        )
+        return true
     }
 
     private func execute(

@@ -57,21 +57,21 @@ enum KeyReplaceOutcome: Sendable, Equatable {
     var line: String {
         switch self {
         case .replaced:
-            return "새 키를 만들었습니다. 차량에는 옛 공개키가 남아 있으니 필요하면 차량에서 지우세요. 3단계에서 새 키를 등록하세요"
+            return L("새 키를 만들었습니다. 차량에는 옛 공개키가 남아 있으니 필요하면 차량에서 지우세요. 3단계에서 새 키를 등록하세요")
         case .locked:
-            return "키 저장소가 잠겨 있어 아무것도 바꾸지 않았습니다. 폰을 잠금 해제한 뒤 다시 누르세요"
+            return L("키 저장소가 잠겨 있어 아무것도 바꾸지 않았습니다. 폰을 잠금 해제한 뒤 다시 누르세요")
         case .notDeleted(let why):
-            return "키를 지우지 못했습니다(\(why)). 옛 키는 그대로이고 새 키를 만들지 않았습니다"
+            return L("키를 지우지 못했습니다(\(why)). 옛 키는 그대로이고 새 키를 만들지 않았습니다")
         case .notCreated(let why):
-            return "옛 키는 지웠지만 새 키를 만들지 못했습니다(\(why)). 1단계에서 키를 만드세요"
+            return L("옛 키는 지웠지만 새 키를 만들지 못했습니다(\(why)). 1단계에서 키를 만드세요")
         case .unknownLocked(let why):
-            return "키를 지우지 못했고(\(why)) 폰이 잠겨 있어 키가 지금 어떤 상태인지 알 수 없습니다. 연결을 다시 만들지 않았습니다. 폰을 잠금 해제한 뒤 1단계의 '다시 불러오기'로 확인하세요"
+            return L("키를 지우지 못했고(\(why)) 폰이 잠겨 있어 키가 지금 어떤 상태인지 알 수 없습니다. 연결을 다시 만들지 않았습니다. 폰을 잠금 해제한 뒤 1단계의 '다시 불러오기'로 확인하세요")
         case .busy:
-            return "다른 호출이 진행 중이거나 키를 바꾸는 중이라 지금은 할 수 없습니다. 끝난 뒤 다시 누르세요"
+            return L("다른 호출이 진행 중이거나 키를 바꾸는 중이라 지금은 할 수 없습니다. 끝난 뒤 다시 누르세요")
         case .lost(let why):
-            return "키를 지우지 못했다고 했지만(\(why)) 키 저장소에 키가 없습니다. 연결을 다시 만들지 않았습니다. 1단계에서 키를 만드세요"
+            return L("키를 지우지 못했다고 했지만(\(why)) 키 저장소에 키가 없습니다. 연결을 다시 만들지 않았습니다. 1단계에서 키를 만드세요")
         case .unverified(let why):
-            return "키를 지우지 못했고(\(why)) 지금 키 상태도 읽지 못했습니다. 연결을 다시 만들지 않았습니다. 1단계의 '다시 불러오기'로 확인하세요"
+            return L("키를 지우지 못했고(\(why)) 지금 키 상태도 읽지 못했습니다. 연결을 다시 만들지 않았습니다. 1단계의 '다시 불러오기'로 확인하세요")
         }
     }
 
@@ -129,7 +129,7 @@ enum KeyReplacer {
         // 2) 연결(과 그 세션)이 옛 키 것이라 먼저 끊는다. 쓰던 연결이 없으면 건드리지 않는다.
         if wasActive, !(await disconnect()) {
             // 끊는 사이에 다른 탭이 연결을 시작했다: 옛 키로 만든 연결이 남아 있다. 아무것도 지우지 않는다.
-            return .notDeleted("연결을 끊지 못했습니다")
+            return .notDeleted(L("연결을 끊지 못했습니다"))
         }
         forgetHandle()
         // 3) 지운다. 실패하면 새 키를 만들지 않고 옛 키를 다시 읽어 상태를 되돌린다.
@@ -138,7 +138,7 @@ enum KeyReplacer {
         case .deleted:
             deleteFailure = (.replaced, "")
         case .locked:
-            deleteFailure = (.locked, "폰이 잠겨 있습니다")
+            deleteFailure = (.locked, L("폰이 잠겨 있습니다"))
         case .failed(let why):
             deleteFailure = (.notDeleted(why), why)
         }
@@ -162,7 +162,7 @@ enum KeyReplacer {
         case .created:
             break
         case .locked:
-            return .notCreated("폰이 잠겨 있습니다. 잠금 해제 뒤")
+            return .notCreated(L("폰이 잠겨 있습니다. 잠금 해제 뒤"))
         case .failed(let why):
             return .notCreated(why)
         }
@@ -177,28 +177,30 @@ enum KeyReplacement {
     static func confirmation(corrupted: Bool) -> ControlButton.Confirmation {
         guard corrupted else { return confirmation }
         return ControlButton.Confirmation(
-            title: "손상된 키를 삭제하고 다시 만들까요?",
-            message: """
+            title: L("손상된 키를 삭제하고 다시 만들까요?"),
+            message: L("""
             이 폰에 저장된 모니터 키가 손상되어 읽을 수 없습니다. 지우면 옛 키는 복구할 수 없습니다(영구 삭제).
             차량에는 옛 공개키가 그대로 남아 있습니다. 차량에서 지우기 전까지 목록에 보입니다.
             새 키는 차량에 등록되어 있지 않아, 키카드로 다시 등록해야 합니다(3단계).
             쓰던 차량 연결은 끊고 새 키로 다시 연결합니다.
-            """,
-            action: "삭제 후 다시 만들기"
+            """),
+            action: L("삭제 후 다시 만들기")
         )
     }
 
     /// 누르기 전에 보여 주는 확인 문구.
-    static let confirmation = ControlButton.Confirmation(
-        title: "키를 삭제하고 다시 만들까요?",
-        message: """
-        이 폰의 모니터 키를 영구히 지웁니다. 되돌릴 수 없습니다.
-        차량에는 옛 공개키가 그대로 남아 있습니다. 차량에서 지우기 전까지 목록에 보입니다.
-        새 키는 차량에 등록되어 있지 않아, 키카드로 다시 등록해야 합니다(3단계).
-        쓰던 차량 연결은 끊고 새 키로 다시 연결합니다.
-        """,
-        action: "삭제 후 다시 만들기"
-    )
+    static var confirmation: ControlButton.Confirmation {
+        ControlButton.Confirmation(
+            title: L("키를 삭제하고 다시 만들까요?"),
+            message: L("""
+            이 폰의 모니터 키를 영구히 지웁니다. 되돌릴 수 없습니다.
+            차량에는 옛 공개키가 그대로 남아 있습니다. 차량에서 지우기 전까지 목록에 보입니다.
+            새 키는 차량에 등록되어 있지 않아, 키카드로 다시 등록해야 합니다(3단계).
+            쓰던 차량 연결은 끊고 새 키로 다시 연결합니다.
+            """),
+            action: L("삭제 후 다시 만들기")
+        )
+    }
 }
 
 /// 키를 바꾸는 동안 다른 탭이 키를 쓰는 동작을 시작하지 못하게 하고, 키를 쓰는 동작이 도는 동안은 교체를 시작하지 못하게 한다(엔진 수준, 스레드 안전).
@@ -212,6 +214,10 @@ final class KeyOperationGate: @unchecked Sendable {
     enum ConnectionIntent: Sendable, Equatable { case connect, stop }
 
     var isReplacing: Bool { lock.withLock { replacing } }
+    /// 有人要换钥匙：首页速度的高频读取看到它就停下，让出空档（否则几乎抢不到 `beginReplace`）。
+    private var replaceWanted = false
+    var isReplaceWanted: Bool { lock.withLock { replaceWanted } }
+    func wantReplace(_ on: Bool) { lock.withLock { replaceWanted = on } }
     var activeOperations: Int { lock.withLock { operations } }
 
     /// 키를 쓰는 동작(등록·명령·조회)이 시작한다. 키를 바꾸는 중이면 `false`.

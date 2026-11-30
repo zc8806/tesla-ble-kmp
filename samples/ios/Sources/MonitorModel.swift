@@ -18,7 +18,7 @@ final class MonitorModel: ObservableObject {
     @Published var link: LinkState<VehicleBox> = .idle
     @Published var live = LiveState()
     @Published var queries: [String: QueryResult] = [:]
-    @Published var sessions = "세션: 연결 안 됨"
+    @Published var sessions = L("세션: 연결 안 됨")
     @Published var keyStatus = KeyStatus()
     @Published var savedVin: String?
     /// 엔진이 저장된 VIN 을 알려 주었는지. 그 전의 `savedVin == nil` 은 "VIN 없음"이 아니라 "아직 모름"이다.
@@ -27,6 +27,8 @@ final class MonitorModel: ObservableObject {
     @Published var logStats = LogStats()
 
     private var started = false
+    /// App 在前台（scenePhase == active）。只在前台自动读速度。
+    private var isActive = true
     private var unlockObserver: NSObjectProtocol?
     private var lockObserver: NSObjectProtocol?
     private var enrollmentSubscription: AnyCancellable?
@@ -72,6 +74,14 @@ final class MonitorModel: ObservableObject {
             forName: UIApplication.protectedDataWillBecomeUnavailableNotification, object: nil, queue: .main
         ) { _ in engine.noteProtectedData(available: false) }
         engine.autoConnectIfSaved()
+        // 首页速度：App 在前台时，上一次回复一到就读下一次（实测单次蓝牙往返约 70~150 ms），两次之间至少隔 50 ms，免得把车问得太密。
+        // 条件不满足（未连接、未登记、车休眠、有别的钥匙操作）时每 500 ms 再看一次，不空转。
+        Task { [weak self] in
+            while let self {
+                let polled = self.isActive ? await self.diagnostics.pollDrive() : false
+                try? await Task.sleep(nanoseconds: polled ? 50_000_000 : 500_000_000)
+            }
+        }
     }
 
     private func apply(_ update: MonitorUpdate) {
@@ -100,6 +110,7 @@ final class MonitorModel: ObservableObject {
 
     /// 앱 화면 상태가 바뀌었다(`ContentView` 가 부른다). 시험 중에는 기록하지 않는다.
     func scenePhaseChanged(_ phase: String) {
+        isActive = phase == "active"
         if Self.runningTests { return }
         engine.noteScenePhase(phase)
     }

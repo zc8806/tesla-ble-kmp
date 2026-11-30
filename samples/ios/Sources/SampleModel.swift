@@ -29,13 +29,13 @@ actor BleClient {
     func createKey() async -> String {
         switch await engine.ensureKey() {
         case .ready(let k): return "\(k.alias) \(k.protection.name) \(k.accessibility.name) \(String(describing: k.publicKey))"
-        case .locked: return "키 잠김: 폰을 잠금 해제한 뒤 다시 누르세요(키는 지우지 않음)"
-        case .failed(let why): return "실패: \(why)"
+        case .locked: return L("키 잠김: 폰을 잠금 해제한 뒤 다시 누르세요(키는 지우지 않음)")
+        case .failed(let why): return L("실패: \(why)")
         }
     }
 
     func scan() async -> String {
-        guard let vin = engine.parsedVin() else { return "저장된 VIN이 없습니다(Live 탭에서 저장)" }
+        guard let vin = engine.parsedVin() else { return L("저장된 VIN이 없습니다(Live 탭에서 저장)") }
         let scanning = Task { await self.firstAdvertisement(vin) }
         let timer = Task {
             try? await Task.sleep(for: .seconds(30))
@@ -54,10 +54,10 @@ actor BleClient {
                 let connectable = ad.isConnectable.map { String($0.boolValue) } ?? "unknown"
                 return "\(ad.localName.value) rssi=\(ad.rssi) connectable=\(connectable)" // 첫 광고에서 멈춘다
             case .failed(let e):
-                return "스캔 실패: \(e.error.message)"
+                return L("스캔 실패: \(e.error.message)")
             }
         }
-        return Task.isCancelled ? "스캔 시간 초과 (30초)" : "스캔 종료(광고 없음)"
+        return Task.isCancelled ? L("스캔 시간 초과 (30초)") : L("스캔 종료(광고 없음)")
     }
 
     func vehicleStatus() async -> String {
@@ -81,43 +81,43 @@ actor BleClient {
     /// 키 목록 조회. 결과 한 줄과 항목별 행을 돌려준다(행마다 "삭제" 버튼).
     func listKeys() async -> (line: String, rows: [KeyRow]) {
         refresh()
-        guard let vehicle else { return ("키 목록: 먼저 연결하세요", []) }
+        guard let vehicle else { return (L("키 목록: 먼저 연결하세요"), []) }
         do {
             let result = try await vehicle.listKeys(timeout: nil)
             switch onEnum(of: result) {
             case .success(let s):
-                guard let entries = s.value as? [WhitelistEntry] else { return ("키 목록: 예상하지 못한 결과 형식", []) }
+                guard let entries = s.value as? [WhitelistEntry] else { return (L("키 목록: 예상하지 못한 결과 형식"), []) }
                 keyEntries = Dictionary(uniqueKeysWithValues: entries.map { (Int($0.slot), $0) })
                 let rows = entries.map { e in
                     let own = key.map { k in e.publicKey.map { $0.isEqual(k.publicKey) } ?? false } ?? false
                     return KeyRow(
                         slot: Int(e.slot),
-                        label: "슬롯 \(e.slot) \(e.formFactor.name) \(e.role.name)\(own ? " (이 기기)" : "")",
+                        label: L("슬롯 \(e.slot) \(e.formFactor.name) \(e.role.name)\(own ? L(" (이 기기)") : "")"),
                         isOwn: own,
                         removable: e.publicKey != nil,
                         keyId: e.keyIdSha1Hex.flatMap { $0.isEmpty ? nil : $0 }
                     )
                 }
-                return ("키 목록: \(rows.count)개", rows)
-            case .uncertain(let u): return ("키 목록 불확실: \(u.error.message)", [])
-            case .failure(let f): return ("키 목록 실패: \(f.error.message)", [])
+                return (L("키 목록: \(rows.count)개"), rows)
+            case .uncertain(let u): return (L("키 목록 불확실: \(u.error.message)"), [])
+            case .failure(let f): return (L("키 목록 실패: \(f.error.message)"), [])
             }
-        } catch { return ("키 목록 오류: \(error)", []) }
+        } catch { return (L("키 목록 오류: \(error)"), []) }
     }
 
     func startSession(vcsecOnly: Bool) async -> String {
         refresh()
         let domains: Set<VehicleDomain> = vcsecOnly ? [VehicleDomain.vcsec] : VehicleDomain.companion.ALL
-        let label = vcsecOnly ? "세션(VCSEC만)" : "세션(전체)"
+        let label = vcsecOnly ? L("세션(VCSEC만)") : L("세션(전체)")
         let started = Date()
         let line = await run(label) { try await $0.startSession(domains: domains, timeout: nil) }
-        return "\(line) [\(String(format: "%.1f", Date().timeIntervalSince(started)))초] \(sessionsText())"
+        return L("\(line) [\(String(format: "%.1f", Date().timeIntervalSince(started)))초] \(sessionsText())")
     }
 
     /// 도메인별 세션 상태 한 줄.
     func sessionsText() -> String {
         refresh()
-        guard let vehicle else { return "세션: 연결 안 됨" }
+        guard let vehicle else { return L("세션: 연결 안 됨") }
         return engine.sessionsText(vehicle)
     }
 
@@ -126,8 +126,8 @@ actor BleClient {
     @discardableResult
     func pair(onEvent: @escaping @Sendable (EnrollmentUpdate) async -> ()) async -> Bool {
         refresh()
-        guard let vehicle else { await onEvent(.blocked("키 등록: 먼저 연결하세요")); return false }
-        guard let key else { await onEvent(.blocked("키 등록: 먼저 키를 만드세요")); return false }
+        guard let vehicle else { await onEvent(.blocked(L("키 등록: 먼저 연결하세요"))); return false }
+        guard let key else { await onEvent(.blocked(L("키 등록: 먼저 키를 만드세요"))); return false }
         var confirm = false
         for await event in vehicle.addKeyRequest(
             publicKey: key.publicKey, role: .owner, formFactor: KeyFormFactors_iosKt.platformKeyFormFactor(), timeout: nil
@@ -136,7 +136,12 @@ actor BleClient {
             case .sent: await onEvent(.sent)
             case .waitingForTap: await onEvent(.waitingForTap)
             case .accepted: await onEvent(.accepted); confirm = true
-            case .rejected(let r): await onEvent(.rejected(r.error.message))
+            case .rejected(let r):
+                // 车在约 40 秒内没检测到钥匙卡（实车日志里的 TIMED_OUT_WAITING_FOR_TAP）：直接说清楚怎么重试。
+                let why = r.error.message.contains("TIMED_OUT_WAITING_FOR_TAP")
+                    ? L("차량이 키카드를 감지하지 못했습니다. 등록 요청을 다시 보내고 40초 안에 중앙 콘솔에 키카드를 대세요")
+                    : r.error.message
+                await onEvent(.rejected(why))
             case .unknown(let u): await onEvent(.unknown(hex(u.raw)))
             case .failed(let f): await onEvent(.failed(f.error.message))
             case .timedOut: await onEvent(.timedOut); confirm = true
@@ -164,8 +169,8 @@ actor BleClient {
     /// `failure` 는 `KeyNotPaired` 가 아닌 `Failure` 로 멈췄을 때의 이유(시간 초과와 구별한다). `onAttempt` 는 시도마다 진행을 알린다(SFR-021).
     func confirmEnrollment(onAttempt: (@Sendable (Int, TimeInterval) async -> ())? = nil) async -> (enrolled: Bool, line: String, failure: String?) {
         refresh()
-        guard let vehicle else { return EnrollmentWaiter.blocked("먼저 연결하세요") }
-        guard let key else { return EnrollmentWaiter.blocked("먼저 키를 만드세요") }
+        guard let vehicle else { return EnrollmentWaiter.blocked(L("먼저 연결하세요")) }
+        guard let key else { return EnrollmentWaiter.blocked(L("먼저 키를 만드세요")) }
         return await EnrollmentWaiter.wait(
             probe: {
                 do {
@@ -188,20 +193,20 @@ actor BleClient {
     /// 제어 명령. 결과가 `Uncertain`이면 다시 보내지 않고 곧바로 `vehicleStatus()`로 재조회한다(FR-102).
     func control(_ title: String, _ call: (Vehicle) async throws -> VehicleResult) async -> String {
         refresh()
-        guard let vehicle else { return "\(title): 먼저 연결하세요" }
+        guard let vehicle else { return L("\(title): 먼저 연결하세요") }
         let started = Date()
         let line: String
         do {
             let result = try await call(vehicle)
             switch onEnum(of: result) {
-            case .success: line = "\(title): 성공"
-            case .failure(let f): line = "\(title) 실패: \(f.error.commandResultText)"
+            case .success: line = L("\(title): 성공")
+            case .failure(let f): line = L("\(title) 실패: \(f.error.commandResultText)")
             case .uncertain(let u):
                 let status = await statusText()
-                line = "\(title) 불확실: \(u.error.commandResultText) → 재조회: \(status)"
+                line = L("\(title) 불확실: \(u.error.commandResultText) → 재조회: \(status)")
             }
-        } catch { line = "\(title) 오류: \(error)" }
-        return "\(line) [\(String(format: "%.1f", Date().timeIntervalSince(started)))초]"
+        } catch { line = L("\(title) 오류: \(error)") }
+        return L("\(line) [\(String(format: "%.1f", Date().timeIntervalSince(started)))초]")
     }
 
     /// `vehicleStatus()` 한 번의 결과. 값은 `StatusSnapshot` 으로 한 번만 옮기고, 못 읽으면 이유 한 줄을 돌려준다.
@@ -212,38 +217,38 @@ actor BleClient {
 
     /// 재조회가 쓰는 공통 읽기(`statusText()` 와 `statusCard()` 가 함께 쓴다). `refresh()` 는 부르는 쪽이 이미 했다.
     private func readStatus() async -> StatusRead {
-        guard let vehicle else { return .unavailable("연결 안 됨") }
+        guard let vehicle else { return .unavailable(L("연결 안 됨")) }
         do {
             let result = try await vehicle.vehicleStatus(timeout: nil)
             switch onEnum(of: result) {
             case .success(let s):
-                guard let st = s.value as? VehicleStatus_ else { return .unavailable("형식 오류") }
+                guard let st = s.value as? VehicleStatus_ else { return .unavailable(L("형식 오류")) }
                 return .snapshot(StatusSnapshot(st))
-            case .uncertain(let u): return .unavailable("불확실: \(u.error.message)")
-            case .failure(let f): return .unavailable("실패: \(f.error.message)")
+            case .uncertain(let u): return .unavailable(L("불확실: \(u.error.message)"))
+            case .failure(let f): return .unavailable(L("실패: \(f.error.message)"))
             }
-        } catch { return .unavailable("오류: \(error)") }
+        } catch { return .unavailable(L("오류: \(error)")) }
     }
 
     private func statusText() async -> String {
         switch await readStatus() {
-        case .snapshot(let s): return "잠금 \(s.lock), 트렁크 \(s.trunk), 프렁크 \(s.frunk), 수면 \(s.sleep)"
+        case .snapshot(let s): return L("잠금 \(s.lock), 트렁크 \(s.trunk), 프렁크 \(s.frunk), 수면 \(s.sleep)")
         case .unavailable(let why): return why
         }
     }
 
-    func lock() async -> String { await control("잠금") { try await $0.lock(timeout: nil) } }
-    func unlock() async -> String { await control("해제") { try await $0.unlock(timeout: nil) } }
-    func openTrunk() async -> String { await control("트렁크 열기") { try await $0.openTrunk(timeout: nil) } }
-    func closeTrunk() async -> String { await control("트렁크 닫기") { try await $0.closeTrunk(timeout: nil) } }
-    func openFrunk() async -> String { await control("프렁크 열기") { try await $0.openFrunk(timeout: nil) } }
-    func wakeUp() async -> String { await control("깨우기") { try await $0.wakeUp(timeout: nil) } }
+    func lock() async -> String { await control(L("잠금")) { try await $0.lock(timeout: nil) } }
+    func unlock() async -> String { await control(L("해제")) { try await $0.unlock(timeout: nil) } }
+    func openTrunk() async -> String { await control(L("트렁크 열기")) { try await $0.openTrunk(timeout: nil) } }
+    func closeTrunk() async -> String { await control(L("트렁크 닫기")) { try await $0.closeTrunk(timeout: nil) } }
+    func openFrunk() async -> String { await control(L("프렁크 열기")) { try await $0.openFrunk(timeout: nil) } }
+    func wakeUp() async -> String { await control(L("깨우기")) { try await $0.wakeUp(timeout: nil) } }
 
     /// 슬롯으로 고른 마지막 목록 항목의 공개키로 키를 삭제한다.
     func removeKey(slot: Int) async -> String {
         refresh()
-        guard let pk = keyEntries[slot]?.publicKey else { return "키 삭제: 목록에서 고른 항목을 찾지 못함(목록을 다시 조회하세요)" }
-        return await control("키 삭제(슬롯 \(slot))") { try await $0.removeKey(publicKey: pk, timeout: nil) }
+        guard let pk = keyEntries[slot]?.publicKey else { return L("키 삭제: 목록에서 고른 항목을 찾지 못함(목록을 다시 조회하세요)") }
+        return await control(L("키 삭제(슬롯 \(slot))")) { try await $0.removeKey(publicKey: pk, timeout: nil) }
     }
 
     /// 연결이 바뀌면 지난 목록의 공개키를 버린다.
@@ -260,19 +265,19 @@ actor BleClient {
             let result = try await vehicle.listKeys(timeout: nil)
             switch onEnum(of: result) {
             case .success(let s):
-                guard let entries = s.value as? [WhitelistEntry] else { return .unknown("예상하지 못한 결과 형식") }
+                guard let entries = s.value as? [WhitelistEntry] else { return .unknown(L("예상하지 못한 결과 형식")) }
                 let own = entries.contains { e in e.publicKey.map { $0.isEqual(key.publicKey) } ?? false }
                 return own ? .enrolled : .notEnrolled
-            case .uncertain(let u): return .unknown("불확실: \(u.error.message)")
-            case .failure(let f): return .unknown("실패: \(f.error.message)")
+            case .uncertain(let u): return .unknown(L("불확실: \(u.error.message)"))
+            case .failure(let f): return .unknown(L("실패: \(f.error.message)"))
             }
-        } catch { return .unknown("오류: \(error)") }
+        } catch { return .unknown(L("오류: \(error)")) }
     }
 
     /// 명령 앞의 세션 보장: `startSession(setOf(VCSEC))`. 이미 `Ready` 인 도메인은 요청 없이 성공한다(`15-lib-commands.md`).
     func ensureVcsecSession() async -> SessionOutcome {
         refresh()
-        guard let vehicle else { return .failed("연결되어 있지 않습니다") }
+        guard let vehicle else { return .failed(L("연결되어 있지 않습니다")) }
         let domains: Set<VehicleDomain> = [VehicleDomain.vcsec]
         do {
             let result = try await vehicle.startSession(domains: domains, timeout: nil)
@@ -282,7 +287,7 @@ actor BleClient {
                 if f.error is VehicleErrorKeyNotPaired { return .notEnrolled }
                 if f.error is VehicleErrorKeyStoreErrorLocked { return .locked }
                 return .failed(f.error.message)
-            case .uncertain(let u): return .failed("불확실: \(u.error.message)")
+            case .uncertain(let u): return .failed(L("불확실: \(u.error.message)"))
             }
         } catch { return .failed("\(error)") }
     }
@@ -290,7 +295,7 @@ actor BleClient {
     /// 버튼에 맞는 VCSEC 명령을 한 번 보낸다. 다시 보내지 않는다(재조회는 `KeyControlRunner` 가 한다).
     func send(_ button: ControlButton) async -> CommandOutcome {
         refresh()
-        guard let vehicle else { return .failure("연결되어 있지 않습니다") }
+        guard let vehicle else { return .failure(L("연결되어 있지 않습니다")) }
         do {
             let result: VehicleResult
             switch button {
@@ -320,29 +325,29 @@ actor BleClient {
         switch await readStatus() {
         case .snapshot(let s):
             let card = StatusCard(s, at: Date())
-            return RequeryOutcome(text: "잠금 \(card.lockText), 트렁크 \(card.trunkText), 프렁크 \(card.frunkText), 수면 \(card.sleepText)", card: card)
+            return RequeryOutcome(text: L("잠금 \(card.lockText), 트렁크 \(card.trunkText), 프렁크 \(card.frunkText), 수면 \(card.sleepText)"), card: card)
         case .unavailable(let why):
             return RequeryOutcome(text: why, card: nil)
         }
     }
 
     private func run(_ title: String, _ call: (Vehicle) async throws -> VehicleResult) async -> String {
-        guard let vehicle else { return "\(title): 먼저 연결하세요" }
+        guard let vehicle else { return L("\(title): 먼저 연결하세요") }
         do {
             let result = try await call(vehicle)
             switch onEnum(of: result) {
             case .success(let s): return "\(title): \(String(describing: s.value))"
-            case .uncertain(let u): return "\(title) 불확실: \(u.error.readResultText)"
-            case .failure(let f): return "\(title) 실패: \(f.error.readResultText)"
+            case .uncertain(let u): return L("\(title) 불확실: \(u.error.readResultText)")
+            case .failure(let f): return L("\(title) 실패: \(f.error.readResultText)")
             }
-        } catch { return "\(title) 오류: \(error)" }
+        } catch { return L("\(title) 오류: \(error)") }
     }
 }
 
 /// Control 탭 화면 상태. 연결과 모니터 키는 `MonitorEngine` 이 가진 것을 쓴다(`MonitorModel` 이 만든다).
 @MainActor
 final class SampleModel: ObservableObject {
-    @Published var keyInfo = "키 없음"
+    @Published var keyInfo = L("키 없음")
     @Published var advertisements: [String] = []
     @Published var output: [String] = []
     /// 마지막 키 목록 조회 결과(항목마다 "삭제" 버튼).
@@ -396,10 +401,10 @@ final class SampleModel: ObservableObject {
         guard let keyId = row.keyId else { return }
         nicknameEditing = nil
         switch nicknameStore.set(nicknameDraft, forKeyId: keyId) {
-        case .saved: log("키 이름 저장(슬롯 \(row.slot))")
-        case .removed: log("키 이름 지움(슬롯 \(row.slot))")
-        case .tooLong: log("키 이름이 너무 깁니다(최대 \(KeyNickname.maxLength)자)")
-        case .noKeyId: log("키 이름: 이 항목은 키 ID가 없어 이름을 붙일 수 없음")
+        case .saved: log(L("키 이름 저장(슬롯 \(row.slot))"))
+        case .removed: log(L("키 이름 지움(슬롯 \(row.slot))"))
+        case .tooLong: log(L("키 이름이 너무 깁니다(최대 \(KeyNickname.maxLength)자)"))
+        case .noKeyId: log(L("키 이름: 이 항목은 키 ID가 없어 이름을 붙일 수 없음"))
         }
         nicknames = nicknameStore.all
         nicknameDraft = ""
@@ -421,16 +426,16 @@ final class SampleModel: ObservableObject {
     func report() -> String {
         let stamp = ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withInternetDateTime])
         var lines = [
-            "Teslable Sample 기록 \(stamp)",
-            "앱: \(AppInfo.bundleID) / \(AppInfo.version) / 빌드 \(AppInfo.build)",
-            "연결: \(LinkText.of(engine.link))",
-            "키: \(keyInfo)",
+            L("Teslable Sample 기록 \(stamp)"),
+            L("앱: \(AppInfo.bundleID) / \(AppInfo.version) / 빌드 \(AppInfo.build)"),
+            L("연결: \(LinkText.of(engine.link))"),
+            L("키: \(keyInfo)"),
         ]
-        lines += advertisements.map { "광고: \($0)" }
-        lines.append("--- 결과 (\(output.count)줄) ---")
+        lines += advertisements.map { L("광고: \($0)") }
+        lines.append(L("--- 결과 (\(output.count)줄) ---"))
         lines += output
         let last = engine.log.stats.lastLines
-        lines.append("--- 로그 마지막 줄 (\(last.count)줄) ---")
+        lines.append(L("--- 로그 마지막 줄 (\(last.count)줄) ---"))
         lines += last
         return lines.joined(separator: "\n")
     }
@@ -443,7 +448,7 @@ final class SampleModel: ObservableObject {
         guard !busy else { return }
         // 키·제어 탭이 모니터 키를 바꾸는 중이면 시작하지 않는다. 이 탭의 동작이 도는 동안은 키 교체가 시작하지 못한다(`KeyOperationGate`).
         guard engine.keyGate.beginOperation() else {
-            log("키를 바꾸는 중이라 지금은 할 수 없습니다. 끝난 뒤 다시 누르세요")
+            log(L("키를 바꾸는 중이라 지금은 할 수 없습니다. 끝난 뒤 다시 누르세요"))
             return
         }
         busy = true
@@ -463,7 +468,7 @@ final class SampleModel: ObservableObject {
         await exclusive { [self] in
             let line = await client.scan()
             advertisements = [line]
-            log("스캔: \(line)")
+            log(L("스캔: \(line)"))
         }
     }
 
@@ -471,9 +476,9 @@ final class SampleModel: ObservableObject {
     func connect() async {
         await exclusive { [self] in
             if engine.connectNow() {
-                log("연결: 시작함 (상태는 위 배너)")
+                log(L("연결: 시작함 (상태는 위 배너)"))
             } else {
-                log("연결: 저장된 VIN이 없거나 형식이 틀립니다")
+                log(L("연결: 저장된 VIN이 없거나 형식이 틀립니다"))
             }
         }
     }
@@ -535,7 +540,7 @@ final class SampleModel: ObservableObject {
         keyRows = []
         nicknameEditing = nil
         pendingRemoval = nil
-        keyInfo = "모니터 키가 바뀌었습니다 — 키 만들기/불러오기로 확인하세요"
+        keyInfo = L("모니터 키가 바뀌었습니다 — 키 만들기/불러오기로 확인하세요")
         Task { await client.resetEntries() }
     }
 
@@ -545,7 +550,7 @@ final class SampleModel: ObservableObject {
             await engine.disconnect()
             await client.resetEntries()
             keyRows = []
-            log("연결 끊기: 자동 재연결 중지")
+            log(L("연결 끊기: 자동 재연결 중지"))
         }
     }
 }

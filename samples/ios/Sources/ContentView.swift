@@ -14,6 +14,8 @@ struct ContentView: View {
     @State private var continuity = ScreenContinuity()
     /// 안전 영역을 뺀 쓸 수 있는 너비. 처음 그리기 전에는 모르므로 `nil`(맞는다고 보고 크기 클래스만으로 정한다).
     @State private var width: CGFloat?
+    /// 표시 언어(설정 시트에서 고른다). 바뀌면 탭 화면을 다시 그려 `L(…)` 문구를 새 언어로 바꾼다.
+    @AppStorage(AppLanguage.storageKey) private var language = AppLanguage.korean.rawValue
 
     var body: some View {
         let known = width ?? .greatestFiniteMagnitude
@@ -22,6 +24,7 @@ struct ContentView: View {
         TabView(selection: Binding(get: { nav.tab }, set: { nav.tab = $0 })) {
             ForEach(AppTab.allCases, id: \.self) { tab in
                 content(of: tab, mode: mode, width: known)
+                    .id(language) // TabView 자체는 그대로 둔다(onAppear 의 monitor.start() 를 다시 부르지 않게)
                     .tabItem { Label(tab.title, systemImage: tab.symbol) }
                     .tag(tab)
             }
@@ -62,7 +65,7 @@ struct ContentView: View {
         case .query: NavigationStack { QueryTab(monitor: monitor).navigationTitle("Query") }
         case .log: NavigationStack { LogTab(monitor: monitor, continuity: continuity).navigationTitle("Log") }
         case .control: NavigationStack { ControlTab(monitor: monitor, model: monitor.control).navigationTitle("Control") }
-        case .keyControl: NavigationStack { KeyControlTab(monitor: monitor, model: monitor.keyControl).navigationTitle("키·제어") }
+        case .keyControl: NavigationStack { KeyControlTab(monitor: monitor, model: monitor.keyControl).navigationTitle(L("키·제어")) }
         }
     }
 
@@ -89,7 +92,7 @@ private extension AppTab {
         case .query: return "Query"
         case .log: return "Log"
         case .control: return "Control"
-        case .keyControl: return "키·제어"
+        case .keyControl: return L("키·제어")
         }
     }
 

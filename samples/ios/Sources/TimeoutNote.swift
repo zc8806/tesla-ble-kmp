@@ -9,11 +9,11 @@ import Foundation
 
 enum TimeoutNote {
     /// 명령이 "보냈을 수 있음" 일 때의 안내(차가 실행했을 수 있다).
-    static let mayHaveBeenSent = "보냈을 수 있음 — 차가 실행했을 수 있으니 상태를 다시 조회하세요"
+    static var mayHaveBeenSent: String { L("보냈을 수 있음 — 차가 실행했을 수 있으니 상태를 다시 조회하세요") }
     /// 조회는 차를 바꾸지 않으므로 실행 여부가 아니라 값이 확인되지 않았다는 점을 말한다.
-    static let readMayHaveBeenSent = "보냈을 수 있음 — 값은 확인되지 않았습니다. 조회는 차를 바꾸지 않으니 다시 조회하세요"
-    static let backgroundSlow = "앱이 백그라운드에 있으면 BLE 쓰기가 느려져 시간이 다할 수 있습니다"
-    static let notExecuted = "실행되지 않았습니다: 쓰기를 시작하기 전, 차가 재시도를 요청한 뒤 기다리는 중, 또는 핸드셰이크 중에 시간이 다했습니다"
+    static var readMayHaveBeenSent: String { L("보냈을 수 있음 — 값은 확인되지 않았습니다. 조회는 차를 바꾸지 않으니 다시 조회하세요") }
+    static var backgroundSlow: String { L("앱이 백그라운드에 있으면 BLE 쓰기가 느려져 시간이 다할 수 있습니다") }
+    static var notExecuted: String { L("실행되지 않았습니다: 쓰기를 시작하기 전, 차가 재시도를 요청한 뒤 기다리는 중, 또는 핸드셰이크 중에 시간이 다했습니다") }
 
     /// 명령(`lock`, `unlock`, 키 추가·삭제 등)의 `Timeout` 안내.
     static func command(afterSend: Bool) -> String {

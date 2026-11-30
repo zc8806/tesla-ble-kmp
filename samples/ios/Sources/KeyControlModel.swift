@@ -62,7 +62,7 @@ final class KeyControlModel: ObservableObject {
         let keyed = connected && hasKey
         guard connected != inputs.connected || keyed != inputs.hasKey else { return }
         generation += 1
-        dismissEnrollmentPopup(because: "연결이 바뀌어")
+        dismissEnrollmentPopup(because: L("연결이 바뀌어"))
         inputs.connected = connected
         inputs.hasKey = keyed
         status = nil // 상태 카드는 그 연결에서 읽은 것만 보여 준다
@@ -91,7 +91,7 @@ final class KeyControlModel: ObservableObject {
             status = nil // 옛 키로 읽은 상태 카드와 등록 진행 줄은 새 키의 것이 아니다
             info = .afterConnectionChange
             progress = []
-            dismissEnrollmentPopup(because: "키가 바뀌어")
+            dismissEnrollmentPopup(because: L("키가 바뀌어"))
         }
         checkIfNeeded()
     }
@@ -176,11 +176,11 @@ final class KeyControlModel: ObservableObject {
             // 키 상태 입력은 엔진의 `.key` 갱신이 `MonitorModel.apply` 로 알려 준다.
             switch await backend.ensureKey() {
             case .ready:
-                add("키", "준비됨", .ok)
+                add(L("키"), L("준비됨"), .ok)
             case .locked:
-                add("키", "잠겨 있습니다. 폰을 잠금 해제한 뒤 다시 누르세요(키는 지우지 않음)", .warn)
+                add(L("키"), L("잠겨 있습니다. 폰을 잠금 해제한 뒤 다시 누르세요(키는 지우지 않음)"), .warn)
             case .failed(let why):
-                add("키", "실패: \(why)", .fail)
+                add(L("키"), L("실패: \(why)"), .fail)
             }
         }
     }
@@ -190,13 +190,13 @@ final class KeyControlModel: ObservableObject {
     func connect() async {
         await exclusive { [self] in
             if steps.reconnectNeeded {
-                add("연결", "키 없이 연결돼 있어 끊고 다시 연결합니다", .info)
+                add(L("연결"), L("키 없이 연결돼 있어 끊고 다시 연결합니다"), .info)
                 await backend.disconnect()
             }
             if backend.connectNow() {
-                add("연결", "시작함 (상태는 위 배너)", .info)
+                add(L("연결"), L("시작함 (상태는 위 배너)"), .info)
             } else {
-                add("연결", "저장된 VIN이 없거나 형식이 틀립니다", .fail)
+                add(L("연결"), L("저장된 VIN이 없거나 형식이 틀립니다"), .fail)
             }
         }
     }
@@ -217,7 +217,7 @@ final class KeyControlModel: ObservableObject {
         guard gen == generation else { return } // 그 사이 연결이 바뀜: 상태는 이미 처음으로 돌아갔다
         let report = outcome.report(automatic: automatic)
         inputs.enrollment = report.enrollment
-        if let line = report.line { add("등록 확인", line, report.tone) }
+        if let line = report.line { add(L("등록 확인"), line, report.tone) }
     }
 
     /// 3단계 "키 등록 요청" 버튼: 진행 팝업을 띄우고 등록 흐름을 시작한다. 이미 진행 중이거나 버튼이 꺼져 있으면 아무것도 하지 않는다.
@@ -247,7 +247,7 @@ final class KeyControlModel: ObservableObject {
         guard let popup = enrollmentPopup else { return }
         enrollTask?.cancel()
         enrollmentPopup = nil
-        if popup.isActive { add("키 등록", "\(reason) 등록 기다리기를 중단했습니다(이미 보낸 요청은 되돌릴 수 없음)", .warn) }
+        if popup.isActive { add(L("키 등록"), L("\(reason) 등록 기다리기를 중단했습니다(이미 보낸 요청은 되돌릴 수 없음)"), .warn) }
     }
 
     /// 3단계: 키 등록 요청. 단계는 `progress` 줄과 팝업에, 끝나면 등록 확인까지 한다(자동 확인, 3초 간격 최대 2분).
@@ -263,9 +263,9 @@ final class KeyControlModel: ObservableObject {
             guard gen == generation else { return } // 연결이나 키가 바뀌어 팝업과 함께 이미 정리됐다
             if enrolled { inputs.enrollment = .enrolled }
             if enrollmentPopup?.phase == .cancelled {
-                add("키 등록", "기다리기를 멈췄습니다(이미 보낸 요청은 되돌릴 수 없음)", .warn)
+                add(L("키 등록"), L("기다리기를 멈췄습니다(이미 보낸 요청은 되돌릴 수 없음)"), .warn)
             } else {
-                add("키 등록", enrolled ? "등록 확인됨" : "등록이 확인되지 않았습니다(진행 줄 참고)", enrolled ? .ok : .warn)
+                add(L("키 등록"), enrolled ? L("등록 확인됨") : L("등록이 확인되지 않았습니다(진행 줄 참고)"), enrolled ? .ok : .warn)
             }
         }
         if !ran { enrollmentPopup = nil } // 다른 호출 때문에 시작하지 못했다
@@ -282,7 +282,7 @@ final class KeyControlModel: ObservableObject {
     /// 연결·세션 캐시 처리와 실패 때 규칙은 `KeyReplacer`(순수) 와 `MonitorEngine.replaceKey()` 에 있다. 옛 키 ID 에 붙은 별명은 옮기지 않는다.
     func replaceKey() async {
         guard steps.replaceKeyEnabled else {
-            add("키 삭제 후 다시 만들기", "보내지 않음: 지금은 할 수 없습니다(키가 준비되지 않았거나 다른 호출이 진행 중)", .warn)
+            add(L("키 삭제 후 다시 만들기"), L("보내지 않음: 지금은 할 수 없습니다(키가 준비되지 않았거나 다른 호출이 진행 중)"), .warn)
             return
         }
         await exclusive { [self] in
@@ -294,7 +294,7 @@ final class KeyControlModel: ObservableObject {
                 progress = []
             }
             if let enrollment = outcome.enrollmentAfter { inputs.enrollment = enrollment }
-            add("키 삭제 후 다시 만들기", outcome.line, outcome.tone)
+            add(L("키 삭제 후 다시 만들기"), outcome.line, outcome.tone)
             if outcome.dropsConnectionState { onKeyReplaced?() }
         }
     }
@@ -313,7 +313,7 @@ final class KeyControlModel: ObservableObject {
     /// 확인 대화상자에서 "보내기"를 눌렀을 때. 그 사이 조건이 바뀌었을 수 있어 4단계 규칙을 다시 따지고, 못 보내면 이유를 남긴다.
     func runConfirmed(_ button: ControlButton) async {
         if let why = KeyControlSteps.controlBlockReason(inputs) {
-            add(button.title, "보내지 않음: \(why)", .warn)
+            add(button.title, L("보내지 않음: \(why)"), .warn)
             return
         }
         await run(button)
@@ -347,7 +347,7 @@ final class KeyControlModel: ObservableObject {
     /// 깨우지 않고, 자동으로 다시 보내지 않고, 끝난 뒤 `getState` 를 따로 부르지 않는다(`05-key-control-tab.md` §Infotainment controls).
     func pressInfo(_ cmd: InfoCommand) {
         if let why = InfotainmentControl.blockedReason(inputs) {
-            add(cmd.label, "보내지 않음 — \(why)", .warn)
+            add(cmd.label, L("보내지 않음 — \(why)"), .warn)
             return
         }
         Task { await runInfo(cmd) }
@@ -359,7 +359,7 @@ final class KeyControlModel: ObservableObject {
         await exclusive { [self] in
             let gen = generation
             guard let link = backend.openInfotainment() else {
-                add(cmd.label, "먼저 연결하세요", .warn)
+                add(cmd.label, L("먼저 연결하세요"), .warn)
                 return
             }
             if cmd.isRead {
@@ -406,7 +406,7 @@ final class KeyControlModel: ObservableObject {
             let gen = generation
             let result = await backend.statusCard()
             if gen == generation, let card = result.card { status = card }
-            add("상태 새로고침", result.text, result.card == nil ? .warn : .ok)
+            add(L("상태 새로고침"), result.text, result.card == nil ? .warn : .ok)
         }
     }
 }

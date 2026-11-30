@@ -107,7 +107,7 @@ private struct HomeLeftPane: View {
             HStack(spacing: 10) {
                 Text(HomeHeader.title(ownKeyNickname: nickname)).font(.largeTitle.weight(.bold)).lineLimit(1)
                 Circle().fill(state.isStale ? Color.gray : .green).frame(width: 9, height: 9)
-                    .accessibilityLabel(state.isStale ? "연결 없음 또는 오래된 값" : "연결됨")
+                    .accessibilityLabel(state.isStale ? L("연결 없음 또는 오래된 값") : L("연결됨"))
             }
             if !status.isEmpty { Text(status).font(.subheadline).foregroundStyle(.secondary) }
             if let masked = monitor.maskedVin { Text(masked).font(.caption.monospaced()).foregroundStyle(.tertiary) }
@@ -206,11 +206,11 @@ private struct MenuRow: View {
 private extension PaneSection {
     var title: String {
         switch self {
-        case .liveDetail: return "Live 상세"
+        case .liveDetail: return L("Live 상세")
         case .query: return "Query"
         case .log: return "Log"
         case .control: return "Control"
-        case .keyControl: return "키·제어"
+        case .keyControl: return L("키·제어")
         }
     }
 
@@ -267,7 +267,7 @@ private struct HomeRightPane: View {
                 .font(.system(size: 64, weight: .bold, design: .rounded).monospacedDigit())
                 .accessibilityIdentifier("clusterSpeed")
             Text(drive.unitNote ?? StateDiagnostics.unitUnknown).font(.footnote).foregroundStyle(.secondary)
-            Text(drive.ageText ?? "Query 탭의 Drive 로 조회").font(.caption).foregroundStyle(.tertiary)
+            Text(drive.ageText ?? L("Query 탭의 Drive 로 조회")).font(.caption).foregroundStyle(.tertiary)
         }
     }
 
@@ -282,7 +282,7 @@ private struct HomeRightPane: View {
             }
             Button { continuity.showsDetail = true } label: {
                 Text(state.closureSummary).font(.footnote.weight(.semibold))
-                    .foregroundStyle(state.closureSummary.hasSuffix("열림") ? Color.red : .secondary)
+                    .foregroundStyle(state.closureSummary.hasSuffix(L("열림")) ? Color.red : .secondary)
             }
             .buttonStyle(.plain)
         }

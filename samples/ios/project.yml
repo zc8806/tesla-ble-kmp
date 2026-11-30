@@ -1,6 +1,6 @@
 name: TeslableSample
 options:
-  bundleIdPrefix: dev.mirolab
+  bundleIdPrefix: com.z8806c
 settings:
   base:
     # 샘플 앱 버전(앱 정보 화면에 표시). 실차 확인 빌드마다 CURRENT_PROJECT_VERSION을 올린다.
@@ -88,8 +88,8 @@ targets:
         LSSupportsOpeningDocumentsInPlace: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.mirolab.TeslableSampleDevice
-        SWIFT_VERSION: "6.0"
+        PRODUCT_BUNDLE_IDENTIFIER: com.z8806c.TeslableSampleDevice
+        SWIFT_VERSION: "5.0"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     dependencies:
       - framework: ../../sdk/build/bin/iosArm64/debugFramework/Teslable.framework

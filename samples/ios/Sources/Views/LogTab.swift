@@ -13,24 +13,24 @@ struct LogTab: View {
         let stats = monitor.logStats
         Form {
             Section { LinkBanner(monitor: monitor).listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
-            Section("기록") {
-                Text("쓴 줄 \(stats.totalLines) (" + stats.byKind.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ") + ")")
-                Text("알 수 없는 이벤트(unrecognized) \(stats.unrecognized)  ·  버린 줄 \(stats.dropped)")
-                Text("파일: \(stats.currentFile ?? "아직 없음")").font(.footnote.monospaced()).textSelection(.enabled)
-                Text("Documents/logs/ (Finder, 파일 앱, tools/samples/pull-monitor-logs.sh ios)").font(.footnote)
+            Section(L("기록")) {
+                Text(L("쓴 줄 \(stats.totalLines) (") + stats.byKind.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ") + ")")
+                Text(L("알 수 없는 이벤트(unrecognized) \(stats.unrecognized)  ·  버린 줄 \(stats.dropped)"))
+                Text(L("파일: \(stats.currentFile ?? L("아직 없음"))")).font(.footnote.monospaced()).textSelection(.enabled)
+                Text(L("Documents/logs/ (Finder, 파일 앱, tools/samples/pull-monitor-logs.sh ios)")).font(.footnote)
             }
-            Section("메모 (행동 직전/직후 적기, 비밀 입력 금지)") {
-                TextField("최대 \(LogLine.memoMax)자, 예: before: open driver door", text: $continuity.memo)
+            Section(L("메모 (행동 직전/직후 적기, 비밀 입력 금지)")) {
+                TextField(L("최대 \(LogLine.memoMax)자, 예: before: open driver door"), text: $continuity.memo)
                     .onChange(of: continuity.memo) { continuity.memo = String($0.prefix(LogLine.memoMax)) }
                 Button("Mark") {
                     monitor.mark(continuity.memo)
                     continuity.memo = ""
                 }
                 .disabled(continuity.memo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                Button("새 파일") { monitor.newLogFile() }
+                Button(L("새 파일")) { monitor.newLogFile() }
             }
-            Section("마지막 줄 (최신이 아래)") {
-                Button(copied ? "복사됨 ✓" : "마지막 줄 복사") {
+            Section(L("마지막 줄 (최신이 아래)")) {
+                Button(copied ? L("복사됨 ✓") : L("마지막 줄 복사")) {
                     UIPasteboard.general.string = stats.lastLines.joined(separator: "\n")
                     copied = true
                     copyReset?.cancel()
@@ -40,7 +40,7 @@ struct LogTab: View {
                     }
                 }
                 .disabled(stats.lastLines.isEmpty)
-                if stats.lastLines.isEmpty { Text("없음").font(.footnote) }
+                if stats.lastLines.isEmpty { Text(L("없음")).font(.footnote) }
                 ForEach(Array(stats.lastLines.enumerated()), id: \.offset) { MonoSmall($0.element) }
             }
         }
