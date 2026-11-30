@@ -17,7 +17,7 @@ struct LiveTab: View {
                 AnimatedSpeed(text: state.speedText, sweep: sweep)
                     .font(.system(size: 88, weight: .bold, design: .rounded).monospacedDigit())
                     .accessibilityIdentifier("clusterSpeed")
-                Text(StateDiagnostics.unitUnknown).font(.subheadline).foregroundStyle(.secondary)
+                Text("km/h").font(.subheadline).foregroundStyle(.secondary)
                 Text(state.lockText).font(.subheadline).foregroundStyle(.secondary).padding(.top, 4)
             }
             .opacity(state.isStale ? 0.4 : 1)

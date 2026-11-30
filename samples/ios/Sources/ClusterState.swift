@@ -102,7 +102,7 @@ struct ClusterState: Sendable, Equatable {
 
     init<V: Sendable & Equatable>(live: LiveState, link: LinkState<V>, now: Date, drive: StateReading? = nil) {
         let fresh = drive.map { now.timeIntervalSince($0.at) < 10 } ?? false
-        speedText = fresh ? DriveSummary(reading: drive, now: now).speedText : ClusterText.none
+        speedText = fresh ? drive.flatMap(Self.kmh) ?? ClusterText.none : ClusterText.none
         gear = ClusterGear(raw: live.items[.gear]?.value)
         lockText = ClusterText.lock(live.items[.lock]?.value)
         presenceText = ClusterText.presence(live.items[.presence]?.value)
@@ -123,6 +123,20 @@ struct ClusterState: Sendable, Equatable {
     }
 
     func closure(_ part: ClusterPart) -> ClusterClosure { closures[part] ?? .unknown }
+
+    /// Drive 读到的速度换成 km/h 整数文字。优先用更精确的 `speed_float`，没有再用 `speed`。
+    /// 车给的是 mph：Tesla 云端接口和你的 tesla-server 都按 mph 处理（state_rules.go: "Speed // mph"），BLE 用的是同一份 DriveState。
+    /// shortcut: 单位按 mph 处理，库文档写的是"未在真车上确认"（14-lib-reading-state.md A8.5）；真车上和车机仪表对不上时再改。
+    static func kmh(_ reading: StateReading) -> String? {
+        // 字段值形如 "45 (单位未确认)"，没有时是 "—"：取第一段数字。
+        func mph(_ label: String) -> Double? {
+            reading.fields.first { $0.label == label }
+                .flatMap { $0.value.split(separator: " ").first }
+                .flatMap { Double($0) }
+        }
+        guard let value = mph("speed_float") ?? mph("speed") else { return nil }
+        return String(Int((value * 1.609344).rounded()))
+    }
 
     /// 열린 곳을 색만이 아니라 글자로도 알린다. 모르는 부위가 있으면 모두 닫혔다고 말하지 않고, 트렁크처럼 방송이 안 올 수 있어 방송 기준임을 밝힌다.
     var closureSummary: String {

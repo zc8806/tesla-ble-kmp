@@ -55,3 +55,17 @@ final class AppLanguageTests: XCTestCase {
         }
     }
 }
+
+/// 首页速度：mph → km/h，优先 speed_float。
+final class ClusterSpeedTests: XCTestCase {
+    private func reading(_ fields: [(String, String)]) -> StateReading {
+        StateReading(category: .drive, outcome: .success, at: Date(), durationMs: 0,
+                     fields: fields.map { StateField(label: $0.0, value: $0.1) })
+    }
+
+    func testConvertsMphToKmhPreferringSpeedFloat() {
+        XCTAssertEqual(ClusterState.kmh(reading([("speed", "62 (x)"), ("speed_float", "62.1371 (x)")])), "100")
+        XCTAssertEqual(ClusterState.kmh(reading([("speed", "30 (x)"), ("speed_float", "—")])), "48")
+        XCTAssertNil(ClusterState.kmh(reading([("speed", "—"), ("speed_float", "—")])))
+    }
+}
