@@ -467,4 +467,56 @@ final class StateDiagnosticsModelTests: XCTestCase {
         XCTAssertFalse(json.contains("SECRET-TRACK-TITLE"))
         XCTAssertTrue(json.contains("MEDIA"))
     }
+
+    func testPollDriveSkipsRedundantSessionCheckOnceReady() async {
+        becomeReady()
+        link.fetch = .success([StateField(label: "speed_float", value: "30 (x)")])
+        let first = await model.pollDrive()
+        let second = await model.pollDrive()
+        XCTAssertEqual(first, .updated)
+        XCTAssertEqual(second, .updated)
+        XCTAssertEqual(link.count("session"), 1, "once ready, subsequent polls skip ensureInfotainmentSession")
+        XCTAssertEqual(link.count("getState:DRIVE"), 2)
+        XCTAssertNotNil(model.lastDrive)
+    }
+
+    func testPollDriveReestablishesSessionOnNoSession() async {
+        becomeReady()
+        link.fetch = .success([StateField(label: "speed_float", value: "30 (x)")])
+        let first = await model.pollDrive()
+        XCTAssertEqual(first, .updated)
+        XCTAssertEqual(link.count("session"), 1)
+
+        link.fetch = .failure(.noSession)
+        let failed = await model.pollDrive()
+        XCTAssertEqual(failed, .failed)
+        XCTAssertEqual(link.count("session"), 2, "noSession resets cached readiness and re-ensures session")
+
+        link.fetch = .success([StateField(label: "speed_float", value: "35 (x)")])
+        let recovered = await model.pollDrive()
+        XCTAssertEqual(recovered, .updated)
+    }
+
+    func testPollDriveAllowsTwoInFlightAfterSessionReady() async {
+        becomeReady()
+        link.fetch = .success([StateField(label: "speed_float", value: "30 (x)")])
+        // Establish session readiness first.
+        _ = await model.pollDrive()
+
+        let hold = TestGate()
+        link.getStateGate = hold
+        let l: FakeStateLink = link
+        let first = Task { await model.pollDrive() }
+        await waitUntil("first in-flight") { l.count("getState:DRIVE") == 2 }
+        let second = Task { await model.pollDrive() }
+        await waitUntil("second in-flight") { l.count("getState:DRIVE") == 3 }
+        // Third concurrent poll is skipped while 2 are in flight.
+        let third = await model.pollDrive()
+        XCTAssertEqual(third, .skipped)
+        hold.release()
+        let firstOutcome = await first.value
+        let secondOutcome = await second.value
+        XCTAssertEqual(firstOutcome, .updated)
+        XCTAssertEqual(secondOutcome, .updated)
+    }
 }

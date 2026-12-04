@@ -61,7 +61,7 @@ struct ContentView: View {
     @ViewBuilder
     private func phonePage(_ tab: AppTab) -> some View {
         switch tab {
-        case .live: NavigationStack { LiveTab(monitor: monitor, continuity: continuity).navigationTitle("Live") }
+        case .live: NavigationStack { LiveTab(monitor: monitor, diagnostics: monitor.diagnostics, continuity: continuity).navigationTitle("Live") }
         case .query: NavigationStack { QueryTab(monitor: monitor).navigationTitle("Query") }
         case .log: NavigationStack { LogTab(monitor: monitor, continuity: continuity).navigationTitle("Log") }
         case .control: NavigationStack { ControlTab(monitor: monitor, model: monitor.control).navigationTitle("Control") }

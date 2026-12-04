@@ -251,6 +251,16 @@ enum StateFetch: Equatable, Sendable {
     case failure(StateFault)
 }
 
+/// 首页实时速度轮询单次结果：用于决定下一次轮询的等待时间。
+enum DrivePollOutcome: Equatable, Sendable {
+    /// 条件不满足（未连接、休眠、有别的操作占用），未发蓝牙请求。
+    case skipped
+    /// 读取成功并更新了 `lastDrive`。
+    case updated
+    /// 尝试读取但失败或超时。
+    case failed
+}
+
 // MARK: - 값 표시
 
 struct DriveValues: Sendable, Equatable {
@@ -389,6 +399,16 @@ final class StateDiagnosticsModel: ObservableObject {
     @Published private(set) var reading: StateReading?
     /// 이 연결에서 마지막으로 성공한 수동 Drive 조회(Live의 두 영역 화면이 속도를 보일 때 쓴다, SFR-024). 새로 조회하지 않고 읽기만 한다. 연결이 바뀌면 지운다.
     @Published private(set) var lastDrive: StateReading?
+    /// 仪表盘低频轮询得到的最近一次空调状态（车内/车外温度）。连接变化时清空。
+    @Published private(set) var lastClimate: StateReading?
+    /// 仪表盘低频轮询得到的最近一次媒体状态（播放状态/曲目名）。连接变化时清空。
+    @Published private(set) var lastMedia: StateReading?
+    /// 仪表盘低频轮询得到的最近一次媒体进度（总时长/已播时长）。连接变化时清空。
+    @Published private(set) var lastMediaDetail: StateReading?
+    /// 仪表盘低频轮询得到的最近一次胎压（四轮 bar）。连接变化时清空。
+    @Published private(set) var lastTirePressure: StateReading?
+    /// 仪表盘低频轮询得到的最近一次充电/续航状态（电量百分比、续航里程）。连接变化时清空。
+    @Published private(set) var lastCharge: StateReading?
     /// 돌고 있는 조회의 범주.
     @Published private(set) var running: DiagnosticCategory?
     /// 조회를 시작하지 못한 이유(결과가 아니다).
@@ -404,8 +424,32 @@ final class StateDiagnosticsModel: ObservableObject {
     private var generation = 0
     /// 이 모델이 열어 둔 키 문(`KeyOperationGate`) 수. 다른 동작이 있는지 가를 때 내 것은 뺀다.
     private var ownOperations = 0
-    /// `pollDrive` 正在跑。
-    private var polling = false
+    /// 当前在途的 `pollDrive` 数量（会话就绪后最多 2 路流水线并发）。
+    private var inFlightPolls = 0
+    /// 流水线发包序号与已上屏的最大序号，防止乱序旧回包覆盖新速度。
+    private var nextPollSeq: UInt64 = 0
+    private var lastAppliedPollSeq: UInt64 = 0
+    /// 当前连接的 Infotainment 会话是否已确认就绪（连接切换或收到 `noSession` 时重置）。
+    private var infotainmentSessionReady = false
+    /// 最近一次 Drive 成功的单次 RTT（ms），用于计算双路流水线的错峰间隔。
+    private(set) var lastDriveDurationMs: Int = 100
+
+    /// 最多同时在途的自动 Drive 轮询数。
+    static let maxInFlightPolls = 2
+
+    /// 当前是否还能发起一路自动 Drive 轮询（用于双路流水线调度）。
+    var canStartDrivePoll: Bool {
+        let cap = infotainmentSessionReady ? Self.maxInFlightPolls : 1
+        return running == nil && inFlightPolls < cap && !gate.isReplaceWanted
+            && StateDiagnostics.buttonsEnabled(inputs) && !otherOperationRunning()
+            && gate.activeOperations == ownOperations
+    }
+
+    /// 双路流水线建议错峰间隔（纳秒）：取最近 RTT 的一半，钳制在 35~80 ms。
+    var pipelineStaggerNanos: UInt64 {
+        let ms = min(max(lastDriveDurationMs / 2, 35), 80)
+        return UInt64(ms) * 1_000_000
+    }
 
     init(
         backend: StateDiagnosticsBackend, gate: KeyOperationGate,
@@ -433,7 +477,16 @@ final class StateDiagnosticsModel: ObservableObject {
         running = nil
         reading = nil // 값은 읽은 연결의 것이다
         lastDrive = nil
+        lastClimate = nil
+        lastMedia = nil
+        lastMediaDetail = nil
+        lastTirePressure = nil
+        lastCharge = nil
         notice = nil
+        infotainmentSessionReady = false
+        nextPollSeq = 0
+        lastAppliedPollSeq = 0
+        lastDriveDurationMs = 100
     }
 
     func enrollmentChanged(_ enrolled: Bool) {
@@ -452,8 +505,8 @@ final class StateDiagnosticsModel: ObservableObject {
     /// 순서: `vehicleStatus()`(수면) → `startSession(INFOTAINMENT)` → `getState` 한 번. 다시 보내지 않고 `wakeUp()` 을 부르지 않는다.
     func run(_ category: DiagnosticCategory, ignoringSleep: Bool) async {
         guard running == nil else { return } // 두 번 누름
-        // 首页速度的自动 Drive 读取正在跑：等它结束（通常不到 1 秒），不丢掉这次点击。
-        while polling { try? await Task.sleep(nanoseconds: 100_000_000) }
+        // 首页速度的自动 Drive 读取正在跑：等在途请求结束（通常不到 1 秒），不丢掉这次点击。
+        while inFlightPolls > 0 { try? await Task.sleep(nanoseconds: 50_000_000) }
         guard running == nil else { return }
         let ready = ignoringSleep ? StateDiagnostics.experimentEnabled(inputs) : StateDiagnostics.buttonsEnabled(inputs)
         guard ready else {
@@ -491,36 +544,105 @@ final class StateDiagnosticsModel: ObservableObject {
         )
         self.reading = reading
         if category == .drive, outcome == .success { lastDrive = reading }
+        if category == .climate, outcome == .success { lastClimate = reading }
+        if category == .media, outcome == .success { lastMedia = reading }
+        if category == .mediaDetail, outcome == .success { lastMediaDetail = reading }
+        if category == .tirePressure, outcome == .success { lastTirePressure = reading }
+        if category == .charge, outcome == .success { lastCharge = reading }
         running = nil
         inputs.busy = false
         backend.writeLog(reading.logEntry, startedAt: startedStamp)
     }
 
-    /// 首页速度的自动读取：车醒着且钥匙已登记时读一次 Drive，只更新 `lastDrive`。读了返回 true，条件不满足跳过返回 false。
+    /// 首页速度的自动读取：车醒着且钥匙已登记时读一次 Drive，只更新 `lastDrive`。
+    /// 会话就绪后支持最多 2 路并发流水线（`maxInFlightPolls`），回包按序号保序，乱序旧包直接丢弃。
     /// 不改 Query 页的结果（`reading`）、提示（`notice`），也不写日志（高频读取会刷满日志）。
-    /// 不再单独问休眠状态（省一趟蓝牙往返）：用监控定时 vehicleStatus() 得到的 `inputs.sleep`。
     @discardableResult
-    func pollDrive() async -> Bool {
-        guard running == nil, !polling, !gate.isReplaceWanted, StateDiagnostics.buttonsEnabled(inputs), !otherOperationRunning(),
-              gate.activeOperations == ownOperations, gate.beginOperation() else { return false }
+    func pollDrive() async -> DrivePollOutcome {
+        guard canStartDrivePoll, gate.beginOperation() else { return .skipped }
         ownOperations += 1
-        polling = true
+        inFlightPolls += 1
         defer {
-            polling = false
+            inFlightPolls -= 1
             ownOperations -= 1
             gate.endOperation()
         }
-        guard let link = backend.open() else { return false }
+        guard let link = backend.open() else { return .skipped }
         let started = generation
         let startedAt = Date()
-        let (outcome, fields) = await execute(link, .drive, ignoringSleep: true, generation: started)
-        // 连接变了，这个结果属于旧连接。
-        guard started == generation, outcome == .success else { return true }
+        if !infotainmentSessionReady {
+            if case .failed = await link.ensureInfotainmentSession() { return .failed }
+            guard started == generation else { return .failed }
+            infotainmentSessionReady = true
+        }
+        nextPollSeq += 1
+        let seq = nextPollSeq
+        var fetch = await link.getState(.drive)
+        if case .failure(.noSession) = fetch {
+            guard started == generation else { return .failed }
+            infotainmentSessionReady = false
+            if case .failed = await link.ensureInfotainmentSession() { return .failed }
+            guard started == generation else { return .failed }
+            nextPollSeq += 1
+            let retrySeq = nextPollSeq
+            fetch = await link.getState(.drive)
+            if case .success(let fields) = fetch {
+                infotainmentSessionReady = true
+                return applyPolledDrive(fields: fields, seq: retrySeq, started: started, startedAt: startedAt)
+            }
+            return .failed
+        }
+        guard case .success(let fields) = fetch else { return .failed }
+        return applyPolledDrive(fields: fields, seq: seq, started: started, startedAt: startedAt)
+    }
+
+    private func applyPolledDrive(fields: [StateField], seq: UInt64, started: Int, startedAt: Date) -> DrivePollOutcome {
+        guard started == generation else { return .failed }
+        let durationMs = max(0, Int((Date().timeIntervalSince(startedAt) * 1000).rounded()))
+        lastDriveDurationMs = durationMs
+        // 丢弃比已上屏更新序号更老的乱序回包，防止车速倒退闪烁。
+        guard seq > lastAppliedPollSeq else { return .updated }
+        lastAppliedPollSeq = seq
         lastDrive = StateReading(
-            category: .drive, outcome: outcome, at: Date(),
+            category: .drive, outcome: .success, at: Date(), durationMs: durationMs, fields: fields
+        )
+        return .updated
+    }
+
+    /// 仪表盘低频辅助轮询（`.climate` / `.media` / `.mediaDetail` / `.tirePressure` / `.charge`）。
+    /// 只在 Infotainment 会话已就绪且没有手动查询/钥匙替换时发一次，不改 Query 页 `reading` 也不写日志，不拖慢车速。
+    func pollAuxiliary(_ category: DiagnosticCategory) async {
+        guard category == .climate || category == .media || category == .mediaDetail || category == .tirePressure || category == .charge else { return }
+        guard infotainmentSessionReady, running == nil, !gate.isReplaceWanted,
+              StateDiagnostics.buttonsEnabled(inputs), !otherOperationRunning(),
+              gate.activeOperations == ownOperations, gate.beginOperation() else { return }
+        ownOperations += 1
+        defer {
+            ownOperations -= 1
+            gate.endOperation()
+        }
+        guard let link = backend.open() else { return }
+        let started = generation
+        let startedAt = Date()
+        let fetch = await link.getState(category)
+        guard started == generation else { return }
+        if case .failure(.noSession) = fetch {
+            infotainmentSessionReady = false
+            return
+        }
+        guard case .success(let fields) = fetch else { return }
+        let reading = StateReading(
+            category: category, outcome: .success, at: Date(),
             durationMs: max(0, Int((Date().timeIntervalSince(startedAt) * 1000).rounded())), fields: fields
         )
-        return true
+        switch category {
+        case .climate: lastClimate = reading
+        case .media: lastMedia = reading
+        case .mediaDetail: lastMediaDetail = reading
+        case .tirePressure: lastTirePressure = reading
+        case .charge: lastCharge = reading
+        default: break
+        }
     }
 
     private func execute(

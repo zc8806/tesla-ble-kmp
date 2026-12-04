@@ -3,13 +3,17 @@ import SwiftUI
 /// Live 탭(SFR-011, SFR-014, SFR-022): 기어, 속도, 잠금, 차량 사진으로 만든 클러스터. VIN과 연결은 ⚙︎ 시트, 항목별 시각과 이벤트는 상세 시트에 있다.
 struct LiveTab: View {
     @ObservedObject var monitor: MonitorModel
+    @ObservedObject var diagnostics: StateDiagnosticsModel
     @ObservedObject var continuity: ScreenContinuity
     @State private var now = Date()
     /// 连接成功时的开场动画（0 → 200 → 0）正在显示的值；`nil` 表示没在播，显示真实速度。
     @State private var sweep: Double?
+    /// 点击“仪表盘”按钮后进入全屏横屏仪表盘。
+    @State private var showsDashboard = false
 
     var body: some View {
-        let state = ClusterState(live: monitor.live, link: monitor.link, now: now, drive: monitor.diagnostics.lastDrive)
+        let drive = diagnostics.lastDrive
+        let state = ClusterState(live: monitor.live, link: monitor.link, now: now, drive: drive)
         VStack(spacing: 8) {
             header(state)
             VStack(spacing: 2) {
@@ -17,7 +21,9 @@ struct LiveTab: View {
                 AnimatedSpeed(text: state.speedText, sweep: sweep)
                     .font(.system(size: 88, weight: .bold, design: .rounded).monospacedDigit())
                     .accessibilityIdentifier("clusterSpeed")
-                Text("km/h").font(.subheadline).foregroundStyle(.secondary)
+                Text(drive.map { "km/h · \($0.durationMs) ms" } ?? "km/h")
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
                 Text(state.lockText).font(.subheadline).foregroundStyle(.secondary).padding(.top, 4)
             }
             .opacity(state.isStale ? 0.4 : 1)
@@ -38,6 +44,9 @@ struct LiveTab: View {
         .toolbar(.hidden, for: .navigationBar)
         .tickingNow($now)
         .clusterSheets(monitor: monitor, continuity: continuity)
+        .fullScreenCover(isPresented: $showsDashboard) {
+            DashboardView(monitor: monitor, diagnostics: diagnostics)
+        }
         .onChange(of: monitor.isConnected) { if $0 { playSweep() } }
     }
 
@@ -56,7 +65,11 @@ struct LiveTab: View {
     }
 
     private func header(_ state: ClusterState) -> some View {
-        ClusterHeader(state: state) { continuity.showsSettings = true }
+        ClusterHeader(
+            state: state,
+            onDashboard: { showsDashboard = true },
+            onSettings: { continuity.showsSettings = true }
+        )
     }
 
     private func gearRow(_ gear: ClusterGear?) -> some View { ClusterGearRow(gear: gear) }
@@ -86,6 +99,7 @@ struct LiveTab: View {
 /// 연결 상태 점과 문구, 신선도, VIN과 연결 설정 버튼(⚙︎). Live 탭과 넓은 화면의 오른쪽 영역(SFR-024)이 같이 쓴다.
 struct ClusterHeader: View {
     let state: ClusterState
+    var onDashboard: (() -> ())? = nil
     let onSettings: () -> ()
 
     var body: some View {
@@ -97,6 +111,17 @@ struct ClusterHeader: View {
             }
             .font(.footnote).foregroundStyle(.secondary)
             Spacer()
+            if let onDashboard {
+                Button(action: onDashboard) {
+                    Label("仪表盘", systemImage: "gauge.with.dots.needle.67percent")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Color.white.opacity(0.14), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("openDashboardButton")
+            }
             Button(action: onSettings) { Image(systemName: "gearshape.fill") }
                 .accessibilityLabel(L("VIN과 연결 설정"))
         }
@@ -237,8 +262,7 @@ struct ClusterDetailForm: View {
     }
 }
 
-/// 速度数字像车机那样连续滚动：新值到来时，从旧值经过中间每个整数平滑过渡到新值，而不是直接跳变。
-/// 读取间隔约 0.1~0.2 秒，过渡时长取稍长一点（0.3 秒），新值在过渡中途到来时会从当前显示值接着过渡，不会回跳。
+/// 速度数字：开场扫表（`sweep`）做平滑插值；真实车速 0 ms 直出，避免动画拖尾增加延迟。
 struct AnimatedSpeed: View {
     let text: String
     /// 开场动画的值。有值时显示它（动画由调用方的 withAnimation 驱动），不看 `text`。
@@ -247,10 +271,8 @@ struct AnimatedSpeed: View {
     var body: some View {
         if let sweep {
             SpeedDigits(value: sweep)
-        } else if let value = Double(text) {
-            SpeedDigits(value: value).animation(.easeOut(duration: 0.3), value: value)
         } else {
-            Text(text) // 没有数值（"—"）时不做动画
+            Text(text)
         }
     }
 }

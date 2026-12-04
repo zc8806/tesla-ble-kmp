@@ -29,6 +29,8 @@ final class MonitorModel: ObservableObject {
     private var started = false
     /// App 在前台（scenePhase == active）。只在前台自动读速度。
     private var isActive = true
+    /// 流水线轮询失败后的短暂退避截止时间。
+    private var pollBackoffUntil = Date.distantPast
     private var unlockObserver: NSObjectProtocol?
     private var lockObserver: NSObjectProtocol?
     private var enrollmentSubscription: AnyCancellable?
@@ -74,12 +76,60 @@ final class MonitorModel: ObservableObject {
             forName: UIApplication.protectedDataWillBecomeUnavailableNotification, object: nil, queue: .main
         ) { _ in engine.noteProtectedData(available: false) }
         engine.autoConnectIfSaved()
-        // 首页速度：App 在前台时，上一次回复一到就读下一次（实测单次蓝牙往返约 70~150 ms），两次之间至少隔 50 ms，免得把车问得太密。
-        // 条件不满足（未连接、未登记、车休眠、有别的钥匙操作）时每 500 ms 再看一次，不空转。
+        // 首页速度：双路并发流水线轮询（最多 2 个请求同时在途，错峰半个 RTT = 35~80 ms），把有效刷新率推到 BLE 物理极限。
+        // 遇到连续失败短暂退避 200 ms；条件不满足（未连接、未登记、车休眠、有别的钥匙操作）时每 500 ms 再看一次。
         Task { [weak self] in
             while let self {
-                let polled = self.isActive ? await self.diagnostics.pollDrive() : false
-                try? await Task.sleep(nanoseconds: polled ? 50_000_000 : 500_000_000)
+                if !self.isActive {
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                    continue
+                }
+                let now = Date()
+                if now < self.pollBackoffUntil {
+                    let wait = UInt64(max(10, Int(self.pollBackoffUntil.timeIntervalSince(now) * 1000))) * 1_000_000
+                    try? await Task.sleep(nanoseconds: wait)
+                    continue
+                }
+                if self.diagnostics.canStartDrivePoll {
+                    let stagger = self.diagnostics.pipelineStaggerNanos
+                    Task { [weak self] in
+                        guard let self else { return }
+                        let outcome = await self.diagnostics.pollDrive()
+                        if outcome == .failed {
+                            self.pollBackoffUntil = Date().addingTimeInterval(0.2)
+                        }
+                    }
+                    try? await Task.sleep(nanoseconds: stagger)
+                } else {
+                    // 已达 2 路在途上限时 15 ms 后立刻补位；未连接/休眠等未就绪状态 500 ms 后再看。
+                    let ready = StateDiagnostics.buttonsEnabled(self.diagnostics.inputs)
+                    try? await Task.sleep(nanoseconds: ready ? 15_000_000 : 500_000_000)
+                }
+            }
+        }
+        // 仪表盘低频辅助数据：媒体每 4 秒、车内外温度每 10 秒、胎压每 15 秒穿插拉一次，不抢占高频车速轮询。
+        Task { [weak self] in
+            var lastClimateAt = Date.distantPast
+            var lastMediaAt = Date.distantPast
+            var lastTireAt = Date.distantPast
+            while let self {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard self.isActive, StateDiagnostics.buttonsEnabled(self.diagnostics.inputs) else { continue }
+                let now = Date()
+                if now.timeIntervalSince(lastMediaAt) >= 4 {
+                    lastMediaAt = now
+                    await self.diagnostics.pollAuxiliary(.media)
+                    await self.diagnostics.pollAuxiliary(.mediaDetail)
+                }
+                if now.timeIntervalSince(lastClimateAt) >= 10 {
+                    lastClimateAt = now
+                    await self.diagnostics.pollAuxiliary(.climate)
+                }
+                if now.timeIntervalSince(lastTireAt) >= 15 {
+                    lastTireAt = now
+                    await self.diagnostics.pollAuxiliary(.tirePressure)
+                    await self.diagnostics.pollAuxiliary(.charge)
+                }
             }
         }
     }
