@@ -10,6 +10,8 @@ struct LiveTab: View {
     @State private var sweep: Double?
     /// 点击“仪表盘”按钮后进入全屏横屏仪表盘。
     @State private var showsDashboard = false
+    /// 点击“测速”按钮后进入车涯风格 0-100/150/200 加速测试页。
+    @State private var showsAccelTest = false
 
     var body: some View {
         let drive = diagnostics.lastDrive
@@ -47,6 +49,9 @@ struct LiveTab: View {
         .fullScreenCover(isPresented: $showsDashboard) {
             DashboardView(monitor: monitor, diagnostics: diagnostics)
         }
+        .fullScreenCover(isPresented: $showsAccelTest) {
+            AccelerationTestView(monitor: monitor, diagnostics: diagnostics)
+        }
         .onChange(of: monitor.isConnected) { if $0 { playSweep() } }
     }
 
@@ -67,6 +72,7 @@ struct LiveTab: View {
     private func header(_ state: ClusterState) -> some View {
         ClusterHeader(
             state: state,
+            onAccelTest: { showsAccelTest = true },
             onDashboard: { showsDashboard = true },
             onSettings: { continuity.showsSettings = true }
         )
@@ -99,6 +105,7 @@ struct LiveTab: View {
 /// 연결 상태 점과 문구, 신선도, VIN과 연결 설정 버튼(⚙︎). Live 탭과 넓은 화면의 오른쪽 영역(SFR-024)이 같이 쓴다.
 struct ClusterHeader: View {
     let state: ClusterState
+    var onAccelTest: (() -> ())? = nil
     var onDashboard: (() -> ())? = nil
     let onSettings: () -> ()
 
@@ -111,11 +118,23 @@ struct ClusterHeader: View {
             }
             .font(.footnote).foregroundStyle(.secondary)
             Spacer()
+            if let onAccelTest {
+                Button(action: onAccelTest) {
+                    Label("测速", systemImage: "stopwatch.fill")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(Color(red: 0.95, green: 0.25, blue: 0.22).opacity(0.24), in: Capsule())
+                        .overlay(Capsule().strokeBorder(Color(red: 1.0, green: 0.30, blue: 0.26).opacity(0.5), lineWidth: 0.8))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("openAccelTestButton")
+            }
             if let onDashboard {
                 Button(action: onDashboard) {
                     Label("仪表盘", systemImage: "gauge.with.dots.needle.67percent")
                         .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, 9)
                         .padding(.vertical, 5)
                         .background(Color.white.opacity(0.14), in: Capsule())
                 }
