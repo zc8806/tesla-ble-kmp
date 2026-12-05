@@ -178,9 +178,11 @@ struct DashboardView: View {
         .persistentSystemOverlays(.hidden)
         .tickingNow($now)
         .onAppear {
+            monitor.dashboardVisible = true
             AppOrientationDelegate.setOrientation(.landscape)
         }
         .onDisappear {
+            monitor.dashboardVisible = false
             AppOrientationDelegate.setOrientation(.portrait)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                 AppOrientationDelegate.orientationLock = .allButUpsideDown

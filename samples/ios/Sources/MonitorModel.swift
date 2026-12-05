@@ -29,6 +29,8 @@ final class MonitorModel: ObservableObject {
     private var started = false
     /// App 在前台（scenePhase == active）。只在前台自动读速度。
     private var isActive = true
+    /// 横屏仪表盘是否处于可见状态：仅仪表盘打开时才拉取温度/音乐/胎压/续航，Live 与测速页 100% 让出 BLE 带宽给车速。
+    var dashboardVisible = false
     /// 流水线轮询失败后的短暂退避截止时间。
     private var pollBackoffUntil = Date.distantPast
     private var unlockObserver: NSObjectProtocol?
@@ -107,28 +109,32 @@ final class MonitorModel: ObservableObject {
                 }
             }
         }
-        // 仪表盘低频辅助数据：媒体每 4 秒、车内外温度每 10 秒、胎压每 15 秒穿插拉一次，不抢占高频车速轮询。
+        // 仪表盘低频辅助数据：仅在打开横屏仪表盘时才运行，且每次只发 1 个辅助请求并拉长间隔，不与车速抢通道。
         Task { [weak self] in
             var lastClimateAt = Date.distantPast
             var lastMediaAt = Date.distantPast
+            var lastMediaDetailAt = Date.distantPast
             var lastTireAt = Date.distantPast
+            var lastChargeAt = Date.distantPast
             while let self {
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-                guard self.isActive, StateDiagnostics.buttonsEnabled(self.diagnostics.inputs) else { continue }
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                guard self.isActive, self.dashboardVisible, StateDiagnostics.buttonsEnabled(self.diagnostics.inputs) else { continue }
                 let now = Date()
-                if now.timeIntervalSince(lastMediaAt) >= 4 {
+                if now.timeIntervalSince(lastMediaAt) >= 6 {
                     lastMediaAt = now
                     await self.diagnostics.pollAuxiliary(.media)
+                } else if now.timeIntervalSince(lastMediaDetailAt) >= 6 {
+                    lastMediaDetailAt = now
                     await self.diagnostics.pollAuxiliary(.mediaDetail)
-                }
-                if now.timeIntervalSince(lastClimateAt) >= 10 {
+                } else if now.timeIntervalSince(lastClimateAt) >= 20 {
                     lastClimateAt = now
                     await self.diagnostics.pollAuxiliary(.climate)
-                }
-                if now.timeIntervalSince(lastTireAt) >= 15 {
+                } else if now.timeIntervalSince(lastChargeAt) >= 30 {
+                    lastChargeAt = now
+                    await self.diagnostics.pollAuxiliary(.charge)
+                } else if now.timeIntervalSince(lastTireAt) >= 30 {
                     lastTireAt = now
                     await self.diagnostics.pollAuxiliary(.tirePressure)
-                    await self.diagnostics.pollAuxiliary(.charge)
                 }
             }
         }

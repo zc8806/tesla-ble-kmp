@@ -379,8 +379,14 @@ protocol StateLink: Sendable {
     func readSleep() async -> SleepRead
     /// `startSession(INFOTAINMENT)`. 이미 `Ready` 이면 요청 없이 성공하고 세션을 새로 만들지 않는다.
     func ensureInfotainmentSession() async -> StateSessionOutcome
-    /// `getState(category, timeout: nil)` 한 번. 다시 보내지 않는다.
-    func getState(_ category: DiagnosticCategory) async -> StateFetch
+    /// `getState(category, timeout)` 한 번. 다시 보내지 않는다. `timeoutMs == nil` 이면 라이브러리 기본값(5초).
+    func getState(_ category: DiagnosticCategory, timeoutMs: Int64?) async -> StateFetch
+}
+
+extension StateLink {
+    func getState(_ category: DiagnosticCategory) async -> StateFetch {
+        await getState(category, timeoutMs: nil)
+    }
 }
 
 protocol StateDiagnosticsBackend: Sendable {
@@ -432,22 +438,29 @@ final class StateDiagnosticsModel: ObservableObject {
     /// 当前连接的 Infotainment 会话是否已确认就绪（连接切换或收到 `noSession` 时重置）。
     private var infotainmentSessionReady = false
     /// 最近一次 Drive 成功的单次 RTT（ms），用于计算双路流水线的错峰间隔。
-    private(set) var lastDriveDurationMs: Int = 100
+    private(set) var lastDriveDurationMs: Int = 200
+    /// 遇到超时/失败后的单路冷静截止时间：期间降为 1 路避免车机 BLE 缓冲雪崩断连。
+    private var singleFlightUntil = Date.distantPast
 
     /// 最多同时在途的自动 Drive 轮询数。
     static let maxInFlightPolls = 2
+    /// 高频车速轮询短超时（1.2 秒），彻底消除 5 秒默认超时造成的假死卡顿。
+    static let fastDriveTimeoutMs: Int64 = 1200
+    /// 辅助低频轮询短超时（1.5 秒）。
+    static let auxiliaryTimeoutMs: Int64 = 1500
 
     /// 当前是否还能发起一路自动 Drive 轮询（用于双路流水线调度）。
     var canStartDrivePoll: Bool {
-        let cap = infotainmentSessionReady ? Self.maxInFlightPolls : 1
+        let cooling = Date() < singleFlightUntil
+        let cap = (infotainmentSessionReady && !cooling) ? Self.maxInFlightPolls : 1
         return running == nil && inFlightPolls < cap && !gate.isReplaceWanted
             && StateDiagnostics.buttonsEnabled(inputs) && !otherOperationRunning()
             && gate.activeOperations == ownOperations
     }
 
-    /// 双路流水线建议错峰间隔（纳秒）：取最近 RTT 的一半，钳制在 35~80 ms。
+    /// 双路流水线建议错峰间隔（纳秒）：适配实车 180~220 ms 物理 RTT，取 RTT 一半钳制在 100~140 ms，既高频又不打爆车机缓冲。
     var pipelineStaggerNanos: UInt64 {
-        let ms = min(max(lastDriveDurationMs / 2, 35), 80)
+        let ms = min(max(lastDriveDurationMs / 2, 100), 140)
         return UInt64(ms) * 1_000_000
     }
 
@@ -577,7 +590,7 @@ final class StateDiagnosticsModel: ObservableObject {
         }
         nextPollSeq += 1
         let seq = nextPollSeq
-        var fetch = await link.getState(.drive)
+        var fetch = await link.getState(.drive, timeoutMs: Self.fastDriveTimeoutMs)
         if case .failure(.noSession) = fetch {
             guard started == generation else { return .failed }
             infotainmentSessionReady = false
@@ -585,14 +598,18 @@ final class StateDiagnosticsModel: ObservableObject {
             guard started == generation else { return .failed }
             nextPollSeq += 1
             let retrySeq = nextPollSeq
-            fetch = await link.getState(.drive)
+            fetch = await link.getState(.drive, timeoutMs: Self.fastDriveTimeoutMs)
             if case .success(let fields) = fetch {
                 infotainmentSessionReady = true
                 return applyPolledDrive(fields: fields, seq: retrySeq, started: started, startedAt: startedAt)
             }
+            singleFlightUntil = Date().addingTimeInterval(2.0)
             return .failed
         }
-        guard case .success(let fields) = fetch else { return .failed }
+        guard case .success(let fields) = fetch else {
+            singleFlightUntil = Date().addingTimeInterval(2.0)
+            return .failed
+        }
         return applyPolledDrive(fields: fields, seq: seq, started: started, startedAt: startedAt)
     }
 
@@ -624,7 +641,7 @@ final class StateDiagnosticsModel: ObservableObject {
         guard let link = backend.open() else { return }
         let started = generation
         let startedAt = Date()
-        let fetch = await link.getState(category)
+        let fetch = await link.getState(category, timeoutMs: Self.auxiliaryTimeoutMs)
         guard started == generation else { return }
         if case .failure(.noSession) = fetch {
             infotainmentSessionReady = false

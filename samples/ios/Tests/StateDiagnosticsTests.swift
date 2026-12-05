@@ -174,8 +174,10 @@ final class FakeStateLink: StateLink, @unchecked Sendable {
     var fetch: StateFetch = .success([StateField(label: "speed", value: "0 (단위 미확인)")])
     /// 있으면 `getState` 가 이 문이 열릴 때까지 멈춘다.
     var getStateGate: TestGate?
+    private var timeouts: [Int64?] = []
 
     var log: [String] { lock.withLock { calls } }
+    var recordedTimeouts: [Int64?] { lock.withLock { timeouts } }
     func count(_ name: String) -> Int { log.filter { $0 == name }.count }
 
     private func note(_ name: String) { lock.withLock { calls.append(name) } }
@@ -190,7 +192,8 @@ final class FakeStateLink: StateLink, @unchecked Sendable {
         return session
     }
 
-    func getState(_ category: DiagnosticCategory) async -> StateFetch {
+    func getState(_ category: DiagnosticCategory, timeoutMs: Int64?) async -> StateFetch {
+        lock.withLock { timeouts.append(timeoutMs) }
         note("getState:\(category.logName)")
         await getStateGate?.wait()
         return fetch
@@ -518,5 +521,56 @@ final class StateDiagnosticsModelTests: XCTestCase {
         let secondOutcome = await second.value
         XCTAssertEqual(firstOutcome, .updated)
         XCTAssertEqual(secondOutcome, .updated)
+    }
+
+    func testPollDriveUsesShortTimeoutAndDropsToSingleFlightAfterFailure() async {
+        becomeReady()
+        link.fetch = .success([StateField(label: "speed_float", value: "30 (x)")])
+        _ = await model.pollDrive()
+        XCTAssertEqual(link.recordedTimeouts.last ?? nil, StateDiagnosticsModel.fastDriveTimeoutMs)
+
+        // 模拟一次超时/失败：应立即进入单路冷静期，防止双发雪崩
+        link.fetch = .uncertain(.noReply(afterSend: true))
+        let failed = await model.pollDrive()
+        XCTAssertEqual(failed, .failed)
+
+        link.fetch = .success([StateField(label: "speed_float", value: "35 (x)")])
+        let hold = TestGate()
+        link.getStateGate = hold
+        let l: FakeStateLink = link
+        let first = Task { await model.pollDrive() }
+        await waitUntil("first in-flight during cooldown") { l.count("getState:DRIVE") == 3 }
+        // 冷静期内只允许 1 路在途，第 2 路直接跳过
+        let second = await model.pollDrive()
+        XCTAssertEqual(second, .skipped)
+        hold.release()
+        let firstOutcome = await first.value
+        XCTAssertEqual(firstOutcome, .updated)
+    }
+
+    func testPollAuxiliaryUsesShortTimeoutAndUpdatesDashboardStatesWithoutTouchingQueryReading() async {
+        becomeReady()
+        link.fetch = .success([StateField(label: "speed_float", value: "20 (x)")])
+        _ = await model.pollDrive()
+
+        let categories: [DiagnosticCategory] = [.climate, .media, .mediaDetail, .tirePressure, .charge]
+        for cat in categories {
+            link.fetch = .success([StateField(label: "k", value: cat.logName)])
+            await model.pollAuxiliary(cat)
+            XCTAssertEqual(link.recordedTimeouts.last ?? nil, StateDiagnosticsModel.auxiliaryTimeoutMs)
+        }
+        XCTAssertEqual(model.lastClimate?.fields.first?.value, "CLIMATE")
+        XCTAssertEqual(model.lastMedia?.fields.first?.value, "MEDIA")
+        XCTAssertEqual(model.lastMediaDetail?.fields.first?.value, "MEDIA_DETAIL")
+        XCTAssertEqual(model.lastTirePressure?.fields.first?.value, "TIRE_PRESSURE")
+        XCTAssertEqual(model.lastCharge?.fields.first?.value, "CHARGE")
+        XCTAssertNil(model.reading, "auxiliary dashboard polls must not overwrite manual Query reading")
+        XCTAssertTrue(backend.logged.isEmpty, "auxiliary dashboard polls must not flood monitor logs")
+    }
+
+    func testPipelineStaggerClampsBetween100And140Ms() {
+        let nanos = model.pipelineStaggerNanos
+        XCTAssertGreaterThanOrEqual(nanos, 100_000_000)
+        XCTAssertLessThanOrEqual(nanos, 140_000_000)
     }
 }

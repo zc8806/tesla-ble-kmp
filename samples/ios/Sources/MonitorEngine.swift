@@ -624,7 +624,9 @@ final class MonitorEngine: @unchecked Sendable {
     private func pollLoop(_ box: VehicleBox, epoch: Int) async {
         var first = true
         while !Task.isCancelled {
-            await runQueries(box, epoch: epoch)
+            // 仅连接后的首次查询查全量（含 keySummary + 12 趟 listKeys）；
+            // 后续周期轮询只查 1 趟轻量 vehicleStatus()（44B），避免每 30 秒用 12 趟 listKeys 把 BLE 堵死 2~3 秒。
+            await runQueries(box, epoch: epoch, includeKeyList: first)
             if first {
                 first = false
                 // 취소된(끝난 연결의) 조회가 새 연결의 문을 열면 안 된다.
@@ -636,7 +638,7 @@ final class MonitorEngine: @unchecked Sendable {
     }
 
     /// 세 조회를 차례로. `Uncertain`/`Failure` 도 그대로 기록하고 다음 주기에 다시 조회한다(조회는 다시 보내도 안전하다, `16-lib-errors.md`).
-    private func runQueries(_ box: VehicleBox, epoch: Int) async {
+    private func runQueries(_ box: VehicleBox, epoch: Int, includeKeyList: Bool = true) async {
         let vehicle = box.vehicle
         if Task.isCancelled { return }
         let status = await record("vehicleStatus", { try await vehicle.vehicleStatus(timeout: nil) }) { value in
@@ -653,15 +655,17 @@ final class MonitorEngine: @unchecked Sendable {
             // 수면 상태도 이 연결의 것일 때만 알린다(이전 연결의 늦은 결과는 세대가 달라 걸러진다).
             if current { emit.yield(.sleep(snapshot.sleep)) }
         }
-        if Task.isCancelled { return }
-        await record("keySummary", { try await vehicle.keySummary(timeout: nil) }) { value in
-            guard let s = value as? WhitelistSummary else { return L("형식 오류") }
-            return "entries=\(s.numberOfEntries) slots=\(LogLine.listText(s.occupiedSlots.map { String($0.intValue) }))"
-        }
-        if Task.isCancelled { return }
-        await record("listKeys", { try await vehicle.listKeys(timeout: nil) }) { value in
-            guard let list = value as? [WhitelistEntry] else { return L("형식 오류") }
-            return "\(list.count) keys: " + list.map { "slot\($0.slot)/\($0.role.name)/\($0.formFactor.name)" }.joined(separator: ", ")
+        if includeKeyList {
+            if Task.isCancelled { return }
+            await record("keySummary", { try await vehicle.keySummary(timeout: nil) }) { value in
+                guard let s = value as? WhitelistSummary else { return L("형식 오류") }
+                return "entries=\(s.numberOfEntries) slots=\(LogLine.listText(s.occupiedSlots.map { String($0.intValue) }))"
+            }
+            if Task.isCancelled { return }
+            await record("listKeys", { try await vehicle.listKeys(timeout: nil) }) { value in
+                guard let list = value as? [WhitelistEntry] else { return L("형식 오류") }
+                return "\(list.count) keys: " + list.map { "slot\($0.slot)/\($0.role.name)/\($0.formFactor.name)" }.joined(separator: ", ")
+            }
         }
         if Task.isCancelled { return }
         emit.yield(.sessions(sessionsText(vehicle)))
@@ -765,9 +769,10 @@ final class LiveStateLink: StateLink, @unchecked Sendable {
     }
 
     /// `14-lib-reading-state.md` A8.3 의 Swift 형태: 값은 `s.value as? VehicleData` 로 꺼내고 숫자는 `KotlinInt?` 로 읽는다.
-    func getState(_ category: DiagnosticCategory) async -> StateFetch {
+    func getState(_ category: DiagnosticCategory, timeoutMs: Int64?) async -> StateFetch {
         do {
-            let result = try await box.vehicle.getState(category: category.stateCategory, timeout: nil)
+            let timeout = timeoutMs.flatMap { Timeouts.shared.seconds(seconds: Double($0) / 1000.0) }
+            let result = try await box.vehicle.getState(category: category.stateCategory, timeout: timeout)
             switch onEnum(of: result) {
             case .success(let s):
                 guard let data = s.value as? VehicleData else { return .failure(.other("UnexpectedResultType")) }
