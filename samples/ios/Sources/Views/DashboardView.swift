@@ -75,8 +75,14 @@ struct DashboardView: View {
         let insideTemp = climate.flatMap { Self.temperatureText($0, key: "inside_temp_celsius") } ?? "—"
         let outsideTemp = climate.flatMap { Self.temperatureText($0, key: "outside_temp_celsius") } ?? "—"
         let mediaInfo = Self.mediaSummary(media)
-        let detailInfo = Self.mediaProgress(mediaDetail)
-        let songTitle = mediaInfo.title
+        let detailInfo = Self.mediaDetailSummary(mediaDetail, now: now, isPlaying: mediaInfo.isPlaying ?? false)
+        let primaryTrackText = mediaInfo.title ?? detailInfo.album ?? detailInfo.station
+        let subtitleParts = [mediaInfo.artist, detailInfo.album, detailInfo.station]
+            .compactMap { $0 }
+            .filter { $0 != primaryTrackText }
+        var seenSub = Set<String>()
+        let uniqueSubtitleParts = subtitleParts.filter { seenSub.insert($0).inserted }
+        let trackSubtitle = uniqueSubtitleParts.isEmpty ? nil : uniqueSubtitleParts.joined(separator: " · ")
         let elapsedSec = detailInfo.elapsedSec
         let durationSec = detailInfo.durationSec
         let isPlaying = mediaInfo.isPlaying ?? false
@@ -138,22 +144,38 @@ struct DashboardView: View {
                     VStack(spacing: 12) {
                         VinylPlayerCard(size: sideSize, isPlaying: isPlaying)
 
-                        if let title = songTitle {
-                            VStack(spacing: 10) {
-                                HStack(spacing: 5) {
-                                    Image(systemName: isPlaying ? "waveform" : "music.note")
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .foregroundStyle(isPlaying ? Color(red: 0.16, green: 0.88, blue: 0.38) : .white.opacity(0.55))
-                                    Text(title)
-                                        .font(.system(size: 12.5, weight: .medium))
-                                        .foregroundStyle(.white.opacity(0.90))
+                        if primaryTrackText != nil || trackSubtitle != nil || durationSec != nil || elapsedSec != nil {
+                            VStack(spacing: 6) {
+                                if let title = primaryTrackText {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: isPlaying ? "waveform" : "music.note")
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .foregroundStyle(isPlaying ? Color(red: 0.16, green: 0.88, blue: 0.38) : .white.opacity(0.55))
+                                        Text(title)
+                                            .font(.system(size: 12.5, weight: .semibold))
+                                            .foregroundStyle(.white.opacity(0.92))
+                                            .lineLimit(1)
+                                            .truncationMode(.tail)
+                                    }
+                                    .frame(maxWidth: sideSize * 0.96)
+                                }
+
+                                if let subtitle = trackSubtitle {
+                                    Text(subtitle)
+                                        .font(.system(size: 11, weight: .regular))
+                                        .foregroundStyle(.white.opacity(0.62))
                                         .lineLimit(1)
                                         .truncationMode(.tail)
+                                        .frame(maxWidth: sideSize * 0.96)
                                 }
-                                .frame(maxWidth: sideSize * 0.96)
 
-                                if let elapsed = elapsedSec, let duration = durationSec, duration > 0 {
-                                    MediaProgressBar(elapsedSec: elapsed, durationSec: duration, width: sideSize * 0.92)
+                                if let duration = durationSec, duration > 0 {
+                                    MediaProgressBar(elapsedSec: elapsedSec ?? 0, durationSec: duration, width: sideSize * 0.92)
+                                        .padding(.top, 2)
+                                } else if let elapsed = elapsedSec, elapsed > 0 {
+                                    Text(String(format: "%02d:%02d", elapsed / 60, elapsed % 60))
+                                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                                        .foregroundStyle(.white.opacity(0.55))
                                 }
                             }
                             .frame(maxWidth: sideSize)
@@ -293,31 +315,47 @@ struct DashboardView: View {
         return field.value.replacingOccurrences(of: " °C", with: "°C")
     }
 
-    private static func mediaSummary(_ reading: StateReading?) -> (isPlaying: Bool?, title: String?) {
-        guard let reading else { return (nil, nil) }
-        let status = reading.fields.first { $0.label == "media_playback_status" }?.value
-        let playing: Bool?
-        if let status, status != StateDiagnostics.absent {
-            playing = status.uppercased().contains("PLAYING")
-        } else {
-            playing = nil
+    private static func mediaSummary(_ reading: StateReading?) -> (isPlaying: Bool?, title: String?, artist: String?) {
+        guard let reading else { return (nil, nil, nil) }
+        func textField(_ label: String) -> String? {
+            guard let raw = reading.fields.first(where: { $0.label == label })?.value,
+                  raw != StateDiagnostics.absent else { return nil }
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
         }
-        let rawTitle = reading.fields.first { $0.label == "now_playing_title" }?.value
-        let title = (rawTitle != nil && rawTitle != StateDiagnostics.absent && !(rawTitle?.isEmpty ?? true)) ? rawTitle : nil
-        return (playing, title)
+        let status = textField("media_playback_status")
+        let playing = status.map { $0.uppercased().contains("PLAYING") }
+        return (playing, textField("now_playing_title"), textField("now_playing_artist"))
     }
 
-    private static func mediaProgress(_ reading: StateReading?) -> (elapsedSec: Int?, durationSec: Int?) {
-        guard let reading else { return (nil, nil) }
-        func parse(_ label: String) -> Int? {
+    private static func mediaDetailSummary(
+        _ reading: StateReading?,
+        now: Date,
+        isPlaying: Bool
+    ) -> (elapsedSec: Int?, durationSec: Int?, album: String?, station: String?) {
+        guard let reading else { return (nil, nil, nil, nil) }
+        func intField(_ label: String) -> Int? {
             reading.fields.first { $0.label == label }.flatMap { Int($0.value) }
         }
-        guard let rawDur = parse("now_playing_duration"), let rawElap = parse("now_playing_elapsed"), rawDur > 0 else {
-            return (nil, nil)
+        func textField(_ label: String) -> String? {
+            guard let raw = reading.fields.first(where: { $0.label == label })?.value,
+                  raw != StateDiagnostics.absent else { return nil }
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
         }
-        let dur = rawDur > 10_000 ? rawDur / 1000 : rawDur
-        let elap = rawDur > 10_000 ? rawElap / 1000 : rawElap
-        return (min(max(0, elap), dur), dur)
+        let rawDur = intField("now_playing_duration")
+        let rawElap = intField("now_playing_elapsed")
+        let inMillis = (rawDur ?? 0) > 10_000 || (rawElap ?? 0) > 10_000
+        let dur = rawDur.flatMap { $0 > 0 ? (inMillis ? $0 / 1000 : $0) : nil }
+        var elap = rawElap.map { max(0, inMillis ? $0 / 1000 : $0) }
+        if elap == nil, dur != nil { elap = 0 }
+        if let base = elap, isPlaying {
+            let delta = max(0, Int(now.timeIntervalSince(reading.at)))
+            elap = dur.map { min(base + delta, $0) } ?? (base + delta)
+        } else if let base = elap, let dur {
+            elap = min(base, dur)
+        }
+        return (elap, dur, textField("now_playing_album"), textField("now_playing_station"))
     }
 
     private static func chargeSummary(_ reading: StateReading?) -> (rangeKmText: String, batteryPercentText: String) {
@@ -546,7 +584,6 @@ private struct CarMotionPane: View {
                         .frame(width: carHeight * 0.44, height: trailH)
                         .blur(radius: 6)
                         .offset(y: carHeight * 0.34 + trailH * 0.22)
-                        .animation(.easeOut(duration: 0.25), value: trailIntensity)
                 }
 
                 // 白色 Model 3 车模 + 开关门/前后备箱动态扇形门板与红光提示
@@ -580,8 +617,6 @@ private struct CarMotionPane: View {
                 .frame(height: carHeight)
                 .scaleEffect(1.0 - trailIntensity * 0.14)
                 .offset(y: -trailIntensity * 12)
-                .animation(.easeOut(duration: 0.25), value: trailIntensity)
-                .animation(.spring(response: 0.38, dampingFraction: 0.78), value: openParts)
             }
 
             if let label = openLabel {
@@ -594,7 +629,6 @@ private struct CarMotionPane: View {
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }
-        .animation(.easeInOut(duration: 0.22), value: openLabel)
         .opacity(isDimmed ? 0.65 : 1)
     }
 }
@@ -662,7 +696,6 @@ private struct CarDoorsOverlay: View {
                 anchor: .top
             )
             .opacity(isOpen ? 1 : 0)
-            .animation(.spring(response: 0.42, dampingFraction: 0.72), value: isOpen)
     }
 }
 
@@ -1048,7 +1081,6 @@ private struct TeslaPowerRegenBar: View {
                 .offset(x: zeroX - 0.6)
         }
         .frame(width: width, height: 8, alignment: .leading)
-        .animation(.easeOut(duration: 0.12), value: kw)
     }
 }
 
@@ -1085,15 +1117,9 @@ private struct VinylPlayerCard: View {
                         .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
                 )
 
-            TimelineView(.animation(paused: !isPlaying)) { timeline in
-                let deg = isPlaying
-                    ? timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 8.0) * 45.0
-                    : 0.0
-                vinylDisc
-                    .rotationEffect(.degrees(deg))
-            }
-            .frame(width: size * 0.80, height: size * 0.80)
-            .shadow(color: .black.opacity(0.45), radius: 8, y: 4)
+            vinylDisc
+                .frame(width: size * 0.80, height: size * 0.80)
+                .shadow(color: .black.opacity(0.45), radius: 8, y: 4)
 
             GeometryReader { geo in
                 let w = geo.size.width
@@ -1126,7 +1152,6 @@ private struct VinylPlayerCard: View {
                         .degrees(isPlaying ? -26 : 0),
                         anchor: UnitPoint(x: 0.88, y: 0.12)
                     )
-                    .animation(.spring(response: 0.45, dampingFraction: 0.76), value: isPlaying)
 
                     Circle()
                         .fill(Color(white: 0.26))

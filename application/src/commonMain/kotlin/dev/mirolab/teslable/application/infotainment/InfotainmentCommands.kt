@@ -10,6 +10,7 @@ import com.tesla.generated.carserver.server.Action
 import com.tesla.generated.carserver.server.Ping
 import com.tesla.generated.carserver.server.Response
 import com.tesla.generated.carserver.server.VehicleAction
+import com.tesla.generated.carserver.server.VehicleDataSubscription
 import com.tesla.generated.carserver.vehicle.VehicleData
 import com.tesla.generated.universalmessage.Domain
 import com.tesla.generated.universalmessage.RoutableMessage
@@ -73,6 +74,30 @@ public class InfotainmentCommands(
             is VehicleResult.Failure -> result
             is VehicleResult.Uncertain -> result
         }
+
+    /**
+     * Experimental: send `VehicleDataSubscription` to test whether Infotainment pushes `drive_state` over BLE.
+     */
+    public suspend fun subscribeDriveState(
+        durationSeconds: Int = 120,
+        pingSeconds: Int = 15,
+        maxUpdateRateMs: Int = 50,
+        timeout: Duration = send.commandTimeout,
+    ): VehicleResult<Response> {
+        val action =
+            Action(
+                vehicleAction =
+                    VehicleAction(
+                        vehicleDataSubscription =
+                            VehicleDataSubscription(
+                                subscription_duration_s = durationSeconds,
+                                subscription_ping_s = pingSeconds,
+                                drive_state_max_update_rate_ms = maxUpdateRateMs,
+                            ),
+                    ),
+            )
+        return execute(action, timeout)
+    }
 
     /** 공조 켜기(FR-060). Go `ClimateOn`. */
     public suspend fun climateOn(timeout: Duration = send.commandTimeout): VehicleResult<Unit> =

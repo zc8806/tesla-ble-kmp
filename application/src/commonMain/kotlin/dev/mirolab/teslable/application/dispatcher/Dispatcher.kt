@@ -139,6 +139,8 @@ public class Dispatcher
 
         // 기본 SUSPEND라서 버퍼가 차면 tryEmit이 실패한다 — 버린 수를 정확히 세고, 이미 든 프레임의 순서를 지킨다
         private val broadcasts = MutableSharedFlow<ByteArray>(extraBufferCapacity = BROADCAST_BUFFER)
+        private val infotainmentPushFlow =
+            MutableSharedFlow<RoutableMessage>(extraBufferCapacity = BROADCAST_BUFFER, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
         /**
          * 원본에 없음(FR-035) — 차량이 요청 없이 보낸 **평문** VCSEC 브로드캐스트 프레임(받은 `RoutableMessage` 바이트 전체의 사본).
@@ -148,6 +150,9 @@ public class Dispatcher
          * 첫 drop과 이후 100번째 drop마다 WARN을 남긴다. 드롭 규칙과 관찰 로그는 그대로다.
          */
         public val plainBroadcasts: SharedFlow<ByteArray> = broadcasts.asSharedFlow()
+
+        /** Experimental: unsolicited Infotainment push frames addressed to this connection (e.g. VehicleDataSubscription). */
+        public val infotainmentPushes: SharedFlow<RoutableMessage> = infotainmentPushFlow.asSharedFlow()
 
         // 수신 코루틴(process)에서만 읽고 쓴다 — 수신 코루틴은 한 번에 하나뿐이다(start는 이전 job이 끝난 뒤 구독한다)
         private var droppedBroadcasts = 0
@@ -172,6 +177,7 @@ public class Dispatcher
         public val sessionEvents: SharedFlow<SessionEvent> = events.asSharedFlow()
 
         private val pending = HashMap<PendingKey, PendingRequest>()
+        private val recentRequestHashes = LinkedHashMap<PendingKey, ByteArray>()
         private val pendingMutex = Mutex()
 
         // 원본에 없음(관찰 로그용). 둘 다 pendingMutex 안에서만 읽고 쓴다
@@ -606,6 +612,12 @@ public class Dispatcher
             pendingMutex.withLock {
                 reapClosed()
                 lastAttempt++
+                if (key.domain == Domain.DOMAIN_INFOTAINMENT && requestHash != null) {
+                    recentRequestHashes[key] = requestHash.copyOf()
+                    if (recentRequestHashes.size > RECENT_HASH_LIMIT) {
+                        recentRequestHashes.remove(recentRequestHashes.keys.first())
+                    }
+                }
                 PendingRequest(key, requestHash, timeSource.markNow(), acceptsSessionInfo, lastAttempt).also { pending[key] = it }
             }
 
@@ -665,6 +677,9 @@ public class Dispatcher
             val id = message.request_uuid.hex()
             val handler = lookup(key)
             if (handler == null) {
+                if (key.domain == Domain.DOMAIN_INFOTAINMENT && ownerOf(key.address) == AddressOwner.SELF) {
+                    if (handleInfotainmentPush(key, message, bytes)) return
+                }
                 logger.log(LogLevel.WARN, TAG) { "[$id] Dropping message without registered handler $key" }
                 observeNoHandler(key, message, bytes)
                 return
@@ -691,6 +706,39 @@ public class Dispatcher
                     observe { observation.routable(ObservedAt.QUEUE_FULL, message, bytes.size, AddressOwner.OPEN_REQUEST) }
                 }
             }
+        }
+
+        /** Experimental: decrypt unsolicited Infotainment push frames using the original subscription request's requestHash. */
+        private suspend fun handleInfotainmentPush(
+            key: PendingKey,
+            message: RoutableMessage,
+            bytes: ByteArray,
+        ): Boolean {
+            if (infotainmentPushFlow.subscriptionCount.value == 0) return false
+            message.signature_data?.AES_GCM_Response_data ?: return false
+            val reqHash =
+                pendingMutex.withLock {
+                    recentRequestHashes.remove(key)?.also { recentRequestHashes[key] = it }?.copyOf()
+                } ?: return false
+            val session = sessions[Domain.DOMAIN_INFOTAINMENT]
+            when (val decrypted = session?.decrypt(message, reqHash)) {
+                is SignerResult.Ok -> {
+                    val plain = decrypted.value.message
+                    val plainSize = plain.protobuf_message_as_bytes?.size ?: 0
+                    observe { "[push:infotainment] ${bytes.size}B gcm-ok plain=${plainSize}B" }
+                    infotainmentPushFlow.tryEmit(plain)
+                    return true
+                }
+
+                is SignerResult.Fault -> {
+                    observe { "[push:infotainment] ${bytes.size}B gcm-fault=${decrypted.fault} detail=${decrypted.detail}" }
+                }
+
+                null -> {
+                    observe { "[push:infotainment] ${bytes.size}B no-session" }
+                }
+            }
+            return false
         }
 
         /** [plainBroadcasts]로 사본을 넘긴다. 기다리지 않는다 — 버퍼가 차서 실패하면 세고, 첫 drop과 100번째마다 WARN. */
@@ -913,6 +961,7 @@ public class Dispatcher
         /** 상수와 메시지 조립. */
         public companion object {
             private const val EVENT_BUFFER = 16
+            private const val RECENT_HASH_LIMIT = 64
 
             /** [plainBroadcasts] 버퍼(BLE inbox와 같은 64). */
             private const val BROADCAST_BUFFER = 64

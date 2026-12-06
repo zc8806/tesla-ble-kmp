@@ -447,7 +447,6 @@ private struct GForceBar: View {
                 }
             }
             .frame(height: 6)
-            .animation(.easeOut(duration: 0.10), value: ratio)
 
             HStack {
                 Text("0.0G")

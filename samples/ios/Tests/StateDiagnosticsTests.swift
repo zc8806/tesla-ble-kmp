@@ -86,7 +86,7 @@ final class StateDiagnosticsRulesTests: XCTestCase {
 
     func testMediaShowsPlaybackVolumeAndTheTitleOnScreen() {
         let fields = StateDiagnostics.fields(media: MediaValues(playback: "PLAYING", volume: 3.5, title: "곡 제목", timestamp: nil))
-        XCTAssertEqual(fields.map(\.label), ["media_playback_status", "audio_volume", "now_playing_title", "timestamp"])
+        XCTAssertEqual(fields.map(\.label), ["media_playback_status", "audio_volume", "now_playing_title", "now_playing_artist", "timestamp"])
         XCTAssertEqual(fields.first { $0.label == "media_playback_status" }?.value, "PLAYING")
         XCTAssertEqual(fields.first { $0.label == "audio_volume" }?.value, "3.5")
         XCTAssertEqual(fields.first { $0.label == "now_playing_title" }?.value, "곡 제목")
@@ -95,9 +95,9 @@ final class StateDiagnosticsRulesTests: XCTestCase {
 
     func testMediaDetailShowsDurationAndElapsedOnly() {
         let fields = StateDiagnostics.fields(detail: MediaDetailValues(duration: 200, elapsed: 0, timestamp: nil))
-        XCTAssertEqual(fields.map(\.label), ["now_playing_duration", "now_playing_elapsed", "timestamp"])
+        XCTAssertEqual(fields.map(\.label), ["now_playing_duration", "now_playing_elapsed", "now_playing_album", "now_playing_station", "timestamp"])
         XCTAssertEqual(fields.first { $0.label == "now_playing_elapsed" }?.value, "0", "0 stays 0")
-        XCTAssertEqual(StateDiagnostics.fields(detail: MediaDetailValues()).map(\.value), ["—", "—", "—"])
+        XCTAssertEqual(StateDiagnostics.fields(detail: MediaDetailValues()).map(\.value), ["—", "—", "—", "—", "—"])
     }
 
     // MARK: 로그
@@ -471,87 +471,11 @@ final class StateDiagnosticsModelTests: XCTestCase {
         XCTAssertTrue(json.contains("MEDIA"))
     }
 
-    func testPollDriveSkipsRedundantSessionCheckOnceReady() async {
+    func testApplyPushedDriveUpdatesLastDriveAndEnablesAuxiliaryPolls() async {
         becomeReady()
-        link.fetch = .success([StateField(label: "speed_float", value: "30 (x)")])
-        let first = await model.pollDrive()
-        let second = await model.pollDrive()
-        XCTAssertEqual(first, .updated)
-        XCTAssertEqual(second, .updated)
-        XCTAssertEqual(link.count("session"), 1, "once ready, subsequent polls skip ensureInfotainmentSession")
-        XCTAssertEqual(link.count("getState:DRIVE"), 2)
-        XCTAssertNotNil(model.lastDrive)
-    }
-
-    func testPollDriveReestablishesSessionOnNoSession() async {
-        becomeReady()
-        link.fetch = .success([StateField(label: "speed_float", value: "30 (x)")])
-        let first = await model.pollDrive()
-        XCTAssertEqual(first, .updated)
-        XCTAssertEqual(link.count("session"), 1)
-
-        link.fetch = .failure(.noSession)
-        let failed = await model.pollDrive()
-        XCTAssertEqual(failed, .failed)
-        XCTAssertEqual(link.count("session"), 2, "noSession resets cached readiness and re-ensures session")
-
-        link.fetch = .success([StateField(label: "speed_float", value: "35 (x)")])
-        let recovered = await model.pollDrive()
-        XCTAssertEqual(recovered, .updated)
-    }
-
-    func testPollDriveAllowsTwoInFlightAfterSessionReady() async {
-        becomeReady()
-        link.fetch = .success([StateField(label: "speed_float", value: "30 (x)")])
-        // Establish session readiness first.
-        _ = await model.pollDrive()
-
-        let hold = TestGate()
-        link.getStateGate = hold
-        let l: FakeStateLink = link
-        let first = Task { await model.pollDrive() }
-        await waitUntil("first in-flight") { l.count("getState:DRIVE") == 2 }
-        let second = Task { await model.pollDrive() }
-        await waitUntil("second in-flight") { l.count("getState:DRIVE") == 3 }
-        // Third concurrent poll is skipped while 2 are in flight.
-        let third = await model.pollDrive()
-        XCTAssertEqual(third, .skipped)
-        hold.release()
-        let firstOutcome = await first.value
-        let secondOutcome = await second.value
-        XCTAssertEqual(firstOutcome, .updated)
-        XCTAssertEqual(secondOutcome, .updated)
-    }
-
-    func testPollDriveUsesShortTimeoutAndDropsToSingleFlightAfterFailure() async {
-        becomeReady()
-        link.fetch = .success([StateField(label: "speed_float", value: "30 (x)")])
-        _ = await model.pollDrive()
-        XCTAssertEqual(link.recordedTimeouts.last ?? nil, StateDiagnosticsModel.fastDriveTimeoutMs)
-
-        // 模拟一次超时/失败：应立即进入单路冷静期，防止双发雪崩
-        link.fetch = .uncertain(.noReply(afterSend: true))
-        let failed = await model.pollDrive()
-        XCTAssertEqual(failed, .failed)
-
-        link.fetch = .success([StateField(label: "speed_float", value: "35 (x)")])
-        let hold = TestGate()
-        link.getStateGate = hold
-        let l: FakeStateLink = link
-        let first = Task { await model.pollDrive() }
-        await waitUntil("first in-flight during cooldown") { l.count("getState:DRIVE") == 3 }
-        // 冷静期内只允许 1 路在途，第 2 路直接跳过
-        let second = await model.pollDrive()
-        XCTAssertEqual(second, .skipped)
-        hold.release()
-        let firstOutcome = await first.value
-        XCTAssertEqual(firstOutcome, .updated)
-    }
-
-    func testPollAuxiliaryUsesShortTimeoutAndUpdatesDashboardStatesWithoutTouchingQueryReading() async {
-        becomeReady()
-        link.fetch = .success([StateField(label: "speed_float", value: "20 (x)")])
-        _ = await model.pollDrive()
+        model.applyPushedDrive(fields: [StateField(label: "speed_float", value: "20 (x)")], intervalMs: 75)
+        XCTAssertEqual(model.lastDrive?.durationMs, 75)
+        XCTAssertEqual(model.lastDrive?.fields.first?.value, "20 (x)")
 
         let categories: [DiagnosticCategory] = [.climate, .media, .mediaDetail, .tirePressure, .charge]
         for cat in categories {
@@ -566,11 +490,5 @@ final class StateDiagnosticsModelTests: XCTestCase {
         XCTAssertEqual(model.lastCharge?.fields.first?.value, "CHARGE")
         XCTAssertNil(model.reading, "auxiliary dashboard polls must not overwrite manual Query reading")
         XCTAssertTrue(backend.logged.isEmpty, "auxiliary dashboard polls must not flood monitor logs")
-    }
-
-    func testPipelineStaggerClampsBetween100And140Ms() {
-        let nanos = model.pipelineStaggerNanos
-        XCTAssertGreaterThanOrEqual(nanos, 100_000_000)
-        XCTAssertLessThanOrEqual(nanos, 140_000_000)
     }
 }

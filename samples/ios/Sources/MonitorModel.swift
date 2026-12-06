@@ -27,12 +27,10 @@ final class MonitorModel: ObservableObject {
     @Published var logStats = LogStats()
 
     private var started = false
-    /// App 在前台（scenePhase == active）。只在前台自动读速度。
+    /// App 在前台（scenePhase == active）。只在前台保持 DriveState 订阅。
     private var isActive = true
     /// 横屏仪表盘是否处于可见状态：仅仪表盘打开时才拉取温度/音乐/胎压/续航，Live 与测速页 100% 让出 BLE 带宽给车速。
     var dashboardVisible = false
-    /// 流水线轮询失败后的短暂退避截止时间。
-    private var pollBackoffUntil = Date.distantPast
     private var unlockObserver: NSObjectProtocol?
     private var lockObserver: NSObjectProtocol?
     private var enrollmentSubscription: AnyCancellable?
@@ -78,36 +76,10 @@ final class MonitorModel: ObservableObject {
             forName: UIApplication.protectedDataWillBecomeUnavailableNotification, object: nil, queue: .main
         ) { _ in engine.noteProtectedData(available: false) }
         engine.autoConnectIfSaved()
-        // 首页速度：双路并发流水线轮询（最多 2 个请求同时在途，错峰半个 RTT = 35~80 ms），把有效刷新率推到 BLE 物理极限。
-        // 遇到连续失败短暂退避 200 ms；条件不满足（未连接、未登记、车休眠、有别的钥匙操作）时每 500 ms 再看一次。
+        // 车速与行驶数据：使用 VehicleDataSubscription 主动推送（50ms 上限，约 60–90ms 实车帧率），
+        // 自动建链、每 90 秒续订、超 6 秒静默或异常自动重建，完全不占轮询带宽。
         Task { [weak self] in
-            while let self {
-                if !self.isActive {
-                    try? await Task.sleep(nanoseconds: 500_000_000)
-                    continue
-                }
-                let now = Date()
-                if now < self.pollBackoffUntil {
-                    let wait = UInt64(max(10, Int(self.pollBackoffUntil.timeIntervalSince(now) * 1000))) * 1_000_000
-                    try? await Task.sleep(nanoseconds: wait)
-                    continue
-                }
-                if self.diagnostics.canStartDrivePoll {
-                    let stagger = self.diagnostics.pipelineStaggerNanos
-                    Task { [weak self] in
-                        guard let self else { return }
-                        let outcome = await self.diagnostics.pollDrive()
-                        if outcome == .failed {
-                            self.pollBackoffUntil = Date().addingTimeInterval(0.2)
-                        }
-                    }
-                    try? await Task.sleep(nanoseconds: stagger)
-                } else {
-                    // 已达 2 路在途上限时 15 ms 后立刻补位；未连接/休眠等未就绪状态 500 ms 后再看。
-                    let ready = StateDiagnostics.buttonsEnabled(self.diagnostics.inputs)
-                    try? await Task.sleep(nanoseconds: ready ? 15_000_000 : 500_000_000)
-                }
-            }
+            await self?.runDriveSubscriptionLoop()
         }
         // 仪表盘低频辅助数据：仅在打开横屏仪表盘时才运行，且每次只发 1 个辅助请求并拉长间隔，不与车速抢通道。
         Task { [weak self] in
@@ -120,16 +92,16 @@ final class MonitorModel: ObservableObject {
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
                 guard self.isActive, self.dashboardVisible, StateDiagnostics.buttonsEnabled(self.diagnostics.inputs) else { continue }
                 let now = Date()
-                if now.timeIntervalSince(lastMediaAt) >= 6 {
+                if now.timeIntervalSince(lastMediaAt) >= 10 {
                     lastMediaAt = now
                     await self.diagnostics.pollAuxiliary(.media)
-                } else if now.timeIntervalSince(lastMediaDetailAt) >= 6 {
+                } else if now.timeIntervalSince(lastMediaDetailAt) >= 10 {
                     lastMediaDetailAt = now
                     await self.diagnostics.pollAuxiliary(.mediaDetail)
                 } else if now.timeIntervalSince(lastClimateAt) >= 20 {
                     lastClimateAt = now
                     await self.diagnostics.pollAuxiliary(.climate)
-                } else if now.timeIntervalSince(lastChargeAt) >= 30 {
+                } else if now.timeIntervalSince(lastChargeAt) >= 45 {
                     lastChargeAt = now
                     await self.diagnostics.pollAuxiliary(.charge)
                 } else if now.timeIntervalSince(lastTireAt) >= 30 {
@@ -197,4 +169,77 @@ final class MonitorModel: ObservableObject {
     var isConnected: Bool { if case .connected = link { return true } else { return false } }
 
     var isStopped: Bool { link == .stopped }
+
+    // MARK: - DriveState 自动订阅推送（VehicleDataSubscription）
+
+    /// 当 App 在前台、已连接且车辆唤醒并登记钥匙时，自动维持 120s 订阅并每 90s 续订；超过 20s 无推送自动重建。
+    private func runDriveSubscriptionLoop() async {
+        while !Task.isCancelled {
+            guard isActive,
+                  !engine.keyGate.isReplaceWanted,
+                  case .connected(let box) = link,
+                  StateDiagnostics.buttonsEnabled(diagnostics.inputs) else {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                continue
+            }
+            let vehicle = box.vehicle
+            do {
+                let domains: Set<VehicleDomain> = [VehicleDomain.infotainment]
+                let sess = try await vehicle.startSession(domains: domains, timeout: nil)
+                if case .failure = onEnum(of: sess) {
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                    continue
+                }
+                diagnostics.markInfotainmentSessionReady()
+
+                var lastPushAt = Date()
+                var lastFrameAt: Date?
+                let listener = Task { [weak self] in
+                    for await data in vehicle.drivePushEvents {
+                        guard let self, !Task.isCancelled else { break }
+                        let now = Date()
+                        lastPushAt = now
+                        guard data.drive_state != nil else { continue }
+                        let gapMs = lastFrameAt.map { Int((now.timeIntervalSince($0) * 1000).rounded()) } ?? 0
+                        lastFrameAt = now
+                        let fields = StateFields.extract(.drive, from: data)
+                        self.diagnostics.applyPushedDrive(fields: fields, intervalMs: gapMs)
+                    }
+                }
+                defer { listener.cancel() }
+
+                let sub = try await vehicle.subscribeDriveState(durationSeconds: 120, maxUpdateRateMs: 50, timeout: nil)
+                if case .failure = onEnum(of: sub) {
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                    continue
+                }
+
+                var subscribedAt = Date()
+                lastPushAt = Date()
+                while !Task.isCancelled,
+                      isActive,
+                      !engine.keyGate.isReplaceWanted,
+                      case .connected(let cur) = link,
+                      cur.vehicle === vehicle,
+                      diagnostics.sleepStatus == "AWAKE" {
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    let now = Date()
+                    // 超过 20 秒未收到任何推送帧（大于 pingSeconds=15s，避免停车误判），跳出重建订阅。
+                    if now.timeIntervalSince(lastPushAt) > 20 {
+                        break
+                    }
+                    // 每 90 秒提前续订一次（120 秒有效期留 30 秒余量），仅明确成功才重置计时，超时/失败立即重建。
+                    if now.timeIntervalSince(subscribedAt) >= 90 {
+                        let renew = try await vehicle.subscribeDriveState(durationSeconds: 120, maxUpdateRateMs: 50, timeout: nil)
+                        guard case .success = onEnum(of: renew) else {
+                            break
+                        }
+                        subscribedAt = Date()
+                    }
+                }
+            } catch {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+        }
+    }
 }

@@ -2,6 +2,7 @@
 package dev.mirolab.teslable.application.vehicle
 
 import com.tesla.generated.universalmessage.Domain
+import com.tesla.generated.universalmessage.RoutableMessage
 import dev.mirolab.teslable.application.cache.SessionCacheSync
 import dev.mirolab.teslable.application.dispatcher.CounterReservation
 import dev.mirolab.teslable.application.dispatcher.Dispatcher
@@ -54,6 +55,9 @@ public class VehicleSession(
 
     /** Go `StartSessions` 계층. */
     public val handshake: HandshakeFlow = HandshakeFlow(dispatcher)
+
+    /** Experimental: unsolicited Infotainment push frames from [Dispatcher.infotainmentPushes]. */
+    public val infotainmentPushes: SharedFlow<RoutableMessage> get() = dispatcher.infotainmentPushes
 
     /** Go `Vehicle.Send`. */
     public val send: SendWithRetry = SendWithRetry(dispatcher, timeouts)

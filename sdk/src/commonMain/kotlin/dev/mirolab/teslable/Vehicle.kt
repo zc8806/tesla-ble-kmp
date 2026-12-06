@@ -104,6 +104,16 @@ public interface Vehicle {
         timeout: Duration? = null,
     ): VehicleResult<VehicleData>
 
+    /** Experimental: unsolicited Infotainment VehicleData pushes (e.g. from [subscribeDriveState]). */
+    public val drivePushEvents: Flow<VehicleData>
+
+    /** Experimental: send `VehicleDataSubscription` for `drive_state` and return a diagnostic summary string. */
+    public suspend fun subscribeDriveState(
+        durationSeconds: Int = 120,
+        maxUpdateRateMs: Int = 50,
+        timeout: Duration? = null,
+    ): VehicleResult<String>
+
     /** 화이트리스트 요약(FR-032). 인증 없음. */
     public suspend fun keySummary(timeout: Duration? = null): VehicleResult<WhitelistSummary>
 

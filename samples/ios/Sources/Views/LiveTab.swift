@@ -6,8 +6,6 @@ struct LiveTab: View {
     @ObservedObject var diagnostics: StateDiagnosticsModel
     @ObservedObject var continuity: ScreenContinuity
     @State private var now = Date()
-    /// 连接成功时的开场动画（0 → 200 → 0）正在显示的值；`nil` 表示没在播，显示真实速度。
-    @State private var sweep: Double?
     /// 点击“仪表盘”按钮后进入全屏横屏仪表盘。
     @State private var showsDashboard = false
     /// 点击“测速”按钮后进入车涯风格 0-100/150/200 加速测试页。
@@ -20,12 +18,6 @@ struct LiveTab: View {
             header(state)
             VStack(spacing: 2) {
                 gearRow(state.gear)
-                AnimatedSpeed(text: state.speedText, sweep: sweep)
-                    .font(.system(size: 88, weight: .bold, design: .rounded).monospacedDigit())
-                    .accessibilityIdentifier("clusterSpeed")
-                Text(drive.map { "km/h · \($0.durationMs) ms" } ?? "km/h")
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(.secondary)
                 Text(state.lockText).font(.subheadline).foregroundStyle(.secondary).padding(.top, 4)
             }
             .opacity(state.isStale ? 0.4 : 1)
@@ -51,21 +43,6 @@ struct LiveTab: View {
         }
         .fullScreenCover(isPresented: $showsAccelTest) {
             AccelerationTestView(monitor: monitor, diagnostics: diagnostics)
-        }
-        .onChange(of: monitor.isConnected) { if $0 { playSweep() } }
-    }
-
-    /// 开场动画：1 秒升到 200，1 秒回到 0，然后交还给真实速度。
-    private func playSweep() {
-        sweep = 0
-        Task { @MainActor in
-            // 先让 0 画出来一帧：数字视图刚插入的那一帧不做插值，同一帧里设 200 会直接跳到 200。
-            try? await Task.sleep(nanoseconds: 50_000_000)
-            withAnimation(.easeInOut(duration: 1)) { sweep = 200 }
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
-            withAnimation(.easeInOut(duration: 1)) { sweep = 0 }
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
-            sweep = nil
         }
     }
 
@@ -279,30 +256,4 @@ struct ClusterDetailForm: View {
         }
         .tickingNow($now)
     }
-}
-
-/// 速度数字：开场扫表（`sweep`）做平滑插值；真实车速 0 ms 直出，避免动画拖尾增加延迟。
-struct AnimatedSpeed: View {
-    let text: String
-    /// 开场动画的值。有值时显示它（动画由调用方的 withAnimation 驱动），不看 `text`。
-    var sweep: Double? = nil
-
-    var body: some View {
-        if let sweep {
-            SpeedDigits(value: sweep)
-        } else {
-            Text(text)
-        }
-    }
-}
-
-/// SwiftUI 每一帧把 `value` 插值后重画，显示四舍五入后的整数。
-private struct SpeedDigits: View, Animatable {
-    var value: Double
-    var animatableData: Double {
-        get { value }
-        set { value = newValue }
-    }
-
-    var body: some View { Text(String(Int(value.rounded()))) }
 }

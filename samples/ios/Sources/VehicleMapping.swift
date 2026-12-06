@@ -124,6 +124,7 @@ enum StateFields {
                 playback: m?.media_playback_status.map { $0.name },
                 volume: m?.audio_volume.map { $0.floatValue },
                 title: m?.now_playing_title,
+                artist: m?.now_playing_artist,
                 timestamp: m?.timestamp.map { $0.getEpochSecond() }
             ))
         case .mediaDetail:
@@ -131,6 +132,8 @@ enum StateFields {
             return StateDiagnostics.fields(detail: MediaDetailValues(
                 duration: m?.now_playing_duration.map { Int($0.int32Value) },
                 elapsed: m?.now_playing_elapsed.map { Int($0.int32Value) },
+                album: m?.now_playing_album,
+                station: m?.now_playing_station,
                 timestamp: m?.timestamp.map { $0.getEpochSecond() }
             ))
         case .charge: return StateCategoryFields.fields(charge: chargeValues(data.charge_state))

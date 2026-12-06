@@ -2,10 +2,12 @@ package dev.mirolab.teslable
 
 import com.tesla.generated.carserver.common.ChargeSchedule
 import com.tesla.generated.carserver.common.PreconditionSchedule
+import com.tesla.generated.carserver.server.Response
 import com.tesla.generated.carserver.vehicle.VehicleData
 import dev.mirolab.teslable.application.dispatcher.SessionEvent
 import dev.mirolab.teslable.application.vcsec.VcsecBroadcasts
 import dev.mirolab.teslable.application.vehicle.VehicleSession
+import dev.mirolab.teslable.protocol.decodeOrNull
 import dev.mirolab.teslable.model.CabinOverheatProtectionTemperature
 import dev.mirolab.teslable.model.ChargingPolicy
 import dev.mirolab.teslable.model.ClimateKeeperMode
@@ -40,6 +42,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -84,6 +87,21 @@ internal class DefaultVehicle(
             ended.first { it }
             frames.cancel()
         }.buffer(Channel.RENDEZVOUS)
+
+    @OptIn(InternalTeslableApi::class)
+    override val drivePushEvents: Flow<VehicleData> =
+        channelFlow {
+            val frames =
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    session.infotainmentPushes.collect { msg ->
+                        val raw = msg.protobuf_message_as_bytes?.toByteArray() ?: return@collect
+                        val resp = Response.ADAPTER.decodeOrNull(raw) ?: return@collect
+                        resp.vehicleData?.let { send(it) }
+                    }
+                }
+            ended.first { it }
+            frames.cancel()
+        }.conflate()
 
     private fun resetSessions() {
         states.value = VehicleDomain.ALL.associateWith { SessionStatus.None }
@@ -175,6 +193,35 @@ internal class DefaultVehicle(
         timeout: Duration?,
     ): VehicleResult<VehicleData> =
         session.infotainment.getState(category, timeout ?: config.commandTimeout).reconciling(VehicleDomain.INFOTAINMENT)
+
+    override suspend fun subscribeDriveState(
+        durationSeconds: Int,
+        maxUpdateRateMs: Int,
+        timeout: Duration?,
+    ): VehicleResult<String> =
+        when (
+            val result =
+                session.infotainment
+                    .subscribeDriveState(
+                        durationSeconds = durationSeconds,
+                        maxUpdateRateMs = maxUpdateRateMs,
+                        timeout = timeout ?: config.commandTimeout,
+                    ).reconciling(VehicleDomain.INFOTAINMENT)
+        ) {
+            is VehicleResult.Success -> {
+                val r = result.value
+                val parts = buildList {
+                    r.actionStatus?.result?.let { add("status=$it") }
+                    r.actionStatus?.result_reason?.plain_text?.takeIf { it.isNotEmpty() }?.let { add("reason=$it") }
+                    if (r.vehicleDataSubscriptionResponse != null) add("subResp=ok")
+                    if (r.vehicleData != null) add("hasVehicleData=true")
+                }
+                VehicleResult.Success(if (parts.isEmpty()) "OK" else parts.joinToString(" "))
+            }
+
+            is VehicleResult.Failure -> result
+            is VehicleResult.Uncertain -> result
+        }
 
     override suspend fun keySummary(timeout: Duration?): VehicleResult<WhitelistSummary> =
         session.info.keySummary(timeout ?: config.commandTimeout)
