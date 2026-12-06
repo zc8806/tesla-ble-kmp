@@ -41,6 +41,7 @@ import dev.mirolab.teslable.sample.LinkText
 import dev.mirolab.teslable.sample.MonitorEngine
 import dev.mirolab.teslable.sample.StepStatus
 import dev.mirolab.teslable.sample.StepView
+import dev.mirolab.teslable.sample.tr
 import java.time.Instant
 
 private const val GRID_COLUMNS = 2
@@ -70,30 +71,30 @@ fun KeyControlTab(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(LinkText.of(link), style = MaterialTheme.typography.titleMedium)
+        Text(tr(LinkText.of(link)), style = MaterialTheme.typography.titleMedium)
 
-        StepCard("1. 키", steps.key) {
-            Button(enabled = steps.key.buttonEnabled, onClick = { state.launchExclusive { ensureKey() } }) { Text("키 만들기/불러오기") }
+        StepCard(tr("1. 키"), steps.key) {
+            Button(enabled = steps.key.buttonEnabled, onClick = { state.launchExclusive { ensureKey() } }) { Text(tr("키 만들기/불러오기")) }
         }
-        StepCard("2. 연결", steps.connect) {
+        StepCard(tr("2. 연결"), steps.connect) {
             val withoutKey = inputs.connected && !inputs.hasKey
             Button(
                 enabled = steps.connect.buttonEnabled,
                 onClick = { if (withoutKey) state.launchExclusive { reconnect(onConnect) } else onConnect() },
-            ) { Text(if (withoutKey) "연결 끊고 다시 연결" else "연결") }
+            ) { Text(tr(if (withoutKey) "연결 끊고 다시 연결" else "연결")) }
         }
-        StepCard("3. 등록", steps.enroll) {
+        StepCard(tr("3. 등록"), steps.enroll) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     enabled = steps.enroll.buttonEnabled,
                     onClick = { state.launchExclusive { enroll() } },
-                ) { Text("키 등록 요청") }
+                ) { Text(tr("키 등록 요청")) }
                 OutlinedButton(enabled = steps.checkEnabled, onClick = { state.launchExclusive { checkEnrollment() } }) {
-                    Text("등록 상태 확인")
+                    Text(tr("등록 상태 확인"))
                 }
             }
         }
-        StepCard("4. 제어", steps.control) {
+        StepCard(tr("4. 제어"), steps.control) {
             ControlGrid(enabled = steps.control.buttonEnabled, onPress = { cmd ->
                 if (cmd.confirm != null) state.pendingConfirm.value = cmd else state.requestCommand(cmd)
             })
@@ -110,12 +111,12 @@ fun KeyControlTab(
     state.pendingConfirm.value?.let { cmd ->
         AlertDialog(
             onDismissRequest = { state.pendingConfirm.value = null },
-            title = { Text("${cmd.label}?") },
-            text = { Text(cmd.confirm.orEmpty()) },
+            title = { Text("${tr(cmd.label)}?") },
+            text = { Text(tr(cmd.confirm.orEmpty())) },
             confirmButton = {
-                TextButton(onClick = { state.requestCommand(cmd) }) { Text(cmd.label) }
+                TextButton(onClick = { state.requestCommand(cmd) }) { Text(tr(cmd.label)) }
             },
-            dismissButton = { TextButton(onClick = { state.pendingConfirm.value = null }) { Text("취소") } },
+            dismissButton = { TextButton(onClick = { state.pendingConfirm.value = null }) { Text(tr("취소")) } },
         )
     }
 }
@@ -130,9 +131,9 @@ private fun StepCard(
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(title, style = MaterialTheme.typography.titleSmall)
-                Text(stepLabel(step.status), style = MaterialTheme.typography.labelLarge)
+                Text(tr(stepLabel(step.status)), style = MaterialTheme.typography.labelLarge)
             }
-            Text(step.hint, style = MaterialTheme.typography.bodySmall)
+            Text(tr(step.hint), style = MaterialTheme.typography.bodySmall)
             content()
         }
     }
@@ -162,7 +163,7 @@ private fun ControlGrid(
     var showOthers by rememberSaveable { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         KeyGroup.entries.filter { !it.collapsed }.forEach { group -> GroupButtons(group, enabled, onPress) }
-        TextButton(onClick = { showOthers = !showOthers }) { Text(if (showOthers) "다른 차종 접기" else "다른 차종 (Model X, Cybertruck)") }
+        TextButton(onClick = { showOthers = !showOthers }) { Text(tr(if (showOthers) "다른 차종 접기" else "다른 차종 (Model X, Cybertruck)")) }
         if (showOthers) KeyGroup.entries.filter { it.collapsed }.forEach { group -> GroupButtons(group, enabled, onPress) }
     }
 }
@@ -176,7 +177,7 @@ private fun GroupButtons(
     SectionTitle(group.title)
     KeyCommand.entries.filter { it.group == group }.chunked(GRID_COLUMNS).forEach { row ->
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            row.forEach { cmd -> Button(enabled = enabled, onClick = { onPress(cmd) }, modifier = Modifier.weight(1f)) { Text(cmd.label) } }
+            row.forEach { cmd -> Button(enabled = enabled, onClick = { onPress(cmd) }, modifier = Modifier.weight(1f)) { Text(tr(cmd.label)) } }
             repeat(GRID_COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
@@ -202,16 +203,19 @@ private fun InfotainmentSection(
                     row.forEach { cmd ->
                         val modifier = Modifier.weight(1f)
                         if (cmd.isRead) {
-                            OutlinedButton(enabled = enabled, onClick = { state.requestInfo(cmd) }, modifier = modifier) { Text(cmd.label) }
+                            OutlinedButton(enabled = enabled, onClick = { state.requestInfo(cmd) }, modifier = modifier) { Text(tr(cmd.label)) }
                         } else {
-                            Button(enabled = enabled, onClick = { state.requestInfo(cmd) }, modifier = modifier) { Text(cmd.label) }
+                            Button(enabled = enabled, onClick = { state.requestInfo(cmd) }, modifier = modifier) { Text(tr(cmd.label)) }
                         }
                     }
                     repeat(GRID_COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
             if (category in info.unconfirmed) {
-                Text("${category.unconfirmedText} — '${category.readLabel}'로 확인하세요(다시 보내지 않습니다)", color = MaterialTheme.colorScheme.error)
+                Text(
+                    tr("{0} — '{1}'로 확인하세요(다시 보내지 않습니다)", tr(category.unconfirmedText), tr(category.readLabel)),
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
             info.readings[category]?.let { Readout(it, now) }
         }
@@ -224,11 +228,11 @@ private fun Readout(
     now: Instant,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        reading.fields.forEach { MonoSmall("${it.label}: ${it.value}") }
+        reading.fields.forEach { MonoSmall("${tr(it.label)}: ${tr(it.value)}") }
         MonoSmall("timestamp: ${reading.timestampSeconds ?: "—"}")
-        Text("읽은 시각 ${formatClock(reading.at)} (${formatAgo(reading.at, now)})", style = MaterialTheme.typography.bodySmall)
+        Text(tr("읽은 시각 {0} ({1})", formatClock(reading.at), formatAgo(reading.at, now)), style = MaterialTheme.typography.bodySmall)
         if (reading.sameTimestampAsPrevious) {
-            Text("timestamp가 그대로입니다: 새로 잰 값이라고 단정할 수 없습니다", style = MaterialTheme.typography.bodySmall)
+            Text(tr("timestamp가 그대로입니다: 새로 잰 값이라고 단정할 수 없습니다"), style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -237,8 +241,8 @@ private fun Readout(
 @Composable
 private fun ResultList(state: KeyControlState) {
     SectionTitle("결과 (최신이 위)")
-    if (state.results.isEmpty()) Text("아직 없습니다", style = MaterialTheme.typography.bodySmall)
-    state.results.forEach { MonoSmall("${formatClock(it.at)}  ${it.text}") }
+    if (state.results.isEmpty()) Text(tr("아직 없습니다"), style = MaterialTheme.typography.bodySmall)
+    state.results.forEach { MonoSmall("${formatClock(it.at)}  ${tr(it.text)}") }
 }
 
 /** 마지막 `vehicleStatus()`: 잠금, 트렁크, 프렁크, 수면과 읽은 시각. */
@@ -254,14 +258,14 @@ private fun StatusCard(
             SectionTitle("차량 상태")
             val snap = state.status.value
             if (snap == null) {
-                Text("아직 읽지 않았습니다", style = MaterialTheme.typography.bodySmall)
+                Text(tr("아직 읽지 않았습니다"), style = MaterialTheme.typography.bodySmall)
             } else {
                 val s = snap.status
-                Text("잠금 ${s.lockState}  ·  수면 ${s.sleepStatus}")
-                Text("트렁크 ${s.closures.rearTrunk}  ·  프렁크 ${s.closures.frontTrunk}")
-                Text("읽은 시각 ${formatClock(snap.at)} (${formatAgo(snap.at, now)})", style = MaterialTheme.typography.bodySmall)
+                Text("${tr("잠금")} ${s.lockState}  ·  ${tr("수면")} ${s.sleepStatus}")
+                Text("${tr("트렁크")} ${s.closures.rearTrunk}  ·  ${tr("프렁크")} ${s.closures.frontTrunk}")
+                Text(tr("읽은 시각 {0} ({1})", formatClock(snap.at), formatAgo(snap.at, now)), style = MaterialTheme.typography.bodySmall)
             }
-            OutlinedButton(enabled = refreshEnabled, onClick = onRefresh) { Text("상태 새로고침") }
+            OutlinedButton(enabled = refreshEnabled, onClick = onRefresh) { Text(tr("상태 새로고침")) }
         }
     }
 }

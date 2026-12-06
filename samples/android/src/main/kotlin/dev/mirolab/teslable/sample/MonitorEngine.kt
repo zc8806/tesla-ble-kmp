@@ -98,6 +98,7 @@ class MonitorEngine(
     val live = MutableStateFlow(LiveState())
     val queries = MutableStateFlow<Map<String, QueryResult>>(emptyMap())
     val sessionsText = MutableStateFlow("세션: 연결 안 됨")
+    val sleepStatus = MutableStateFlow("UNKNOWN")
 
     @Volatile private var key: VehicleKey? = null
     val keyStatus = MutableStateFlow(KeyStatus())
@@ -312,15 +313,35 @@ class MonitorEngine(
     }
 
     private suspend fun pollLoop(vehicle: Vehicle) {
+        var first = true
         while (true) {
-            runQueries(vehicle)
-            withTimeoutOrNull(mutablePollSeconds.value.seconds) { queryNow.receive() }
+            if (first) {
+                first = false
+                runQueries(vehicle)
+            } else {
+                // 后续周期轮询只查 1 趟轻量 vehicleStatus()（44B），避免每 30 秒用 listKeys 把 BLE 堵死 2~3 秒。
+                runLightStatusQuery(vehicle)
+            }
+            val manual = withTimeoutOrNull(mutablePollSeconds.value.seconds) { queryNow.receive() }
+            if (manual != null) first = true
         }
+    }
+
+    private suspend fun runLightStatusQuery(vehicle: Vehicle) {
+        val status = vehicle.vehicleStatus()
+        if (status is VehicleResult.Success) {
+            sleepStatus.value = status.value.sleepStatus.name
+        }
+        record("vehicleStatus", status) { LogLine.statusSummary(it) }
     }
 
     /** 세 조회를 차례로. `Uncertain`/`Failure` 도 그대로 기록하고 다음 주기에 다시 조회한다(조회는 다시 보내도 안전하다). */
     private suspend fun runQueries(vehicle: Vehicle) {
-        record("vehicleStatus", vehicle.vehicleStatus()) { LogLine.statusSummary(it) }
+        val status = vehicle.vehicleStatus()
+        if (status is VehicleResult.Success) {
+            sleepStatus.value = status.value.sleepStatus.name
+        }
+        record("vehicleStatus", status) { LogLine.statusSummary(it) }
         record("keySummary", vehicle.keySummary()) { "entries=${it.numberOfEntries} slots=${it.occupiedSlots}" }
         record("listKeys", vehicle.listKeys()) { list ->
             "${list.size} keys: " + list.joinToString { "slot${it.slot}/${it.role}/${it.formFactor}" }

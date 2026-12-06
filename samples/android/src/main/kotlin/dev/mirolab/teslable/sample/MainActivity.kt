@@ -23,11 +23,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dev.mirolab.teslable.sample.ui.AccelerationTestScreen
 import dev.mirolab.teslable.sample.ui.ControlTab
+import dev.mirolab.teslable.sample.ui.DashboardScreen
 import dev.mirolab.teslable.sample.ui.KeyControlTab
 import dev.mirolab.teslable.sample.ui.LiveTab
 import dev.mirolab.teslable.sample.ui.LogTab
 import dev.mirolab.teslable.sample.ui.QueryTab
+import androidx.compose.runtime.mutableStateOf
 import kotlinx.coroutines.launch
 
 /** 설정 변경(회전 등)에도 Control 탭 상태를 유지한다. 라이브러리와 연결은 [MonitorEngine]이 프로세스 단위로 가진다. */
@@ -37,10 +40,12 @@ class MainViewModel(
     val engine: MonitorEngine = MonitorRuntime.get(app)
     val keyControl = KeyControlState(engine, viewModelScope) // 동작은 ViewModel 범위에서 돌려 탭을 바꾸거나 화면을 돌려도 끊기지 않는다
     val control = SampleState(engine, onEnrollmentChanged = keyControl::onEnrollmentChangedElsewhere)
+    val dashboard = DashboardController(engine, viewModelScope, isKeyBusy = { keyControl.busy.value })
 
     init {
         // 연결·키를 지켜보며 등록 상태를 맞춘다(탭을 열지 않아도). ViewModel이 살아 있는 동안 한 번만 돈다.
         viewModelScope.launch { keyControl.observe() }
+        dashboard.start()
     }
 }
 
@@ -58,6 +63,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppLanguageState.init(this)
         firstLaunch = savedInstanceState == null
         setContent {
             MaterialTheme {
@@ -70,10 +76,12 @@ class MainActivity : ComponentActivity() {
     /** SFR-013: 화면이 보이는 동안 꺼지지 않게 한다. */
     override fun onStart() {
         super.onStart()
+        viewModel.dashboard.appForeground = true
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     override fun onStop() {
+        viewModel.dashboard.appForeground = false
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         super.onStop()
     }
@@ -112,12 +120,38 @@ private fun MonitorApp(
     onConnect: () -> Unit,
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var showDashboard by rememberSaveable { mutableStateOf(false) }
+    var showAccelTest by rememberSaveable { mutableStateOf(false) }
+
+    if (showDashboard) {
+        DashboardScreen(
+            monitor = viewModel.engine,
+            controller = viewModel.dashboard,
+            onClose = { showDashboard = false },
+        )
+        return
+    }
+    if (showAccelTest) {
+        AccelerationTestScreen(
+            monitor = viewModel.engine,
+            controller = viewModel.dashboard,
+            onClose = { showAccelTest = false },
+        )
+        return
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         PrimaryTabRow(selectedTabIndex = tab) {
-            tabs.forEachIndexed { i, title -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(title) }) }
+            tabs.forEachIndexed { i, title -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(tr(title)) }) }
         }
         when (tab) {
-            0 -> LiveTab(viewModel.engine, onConnect)
+            0 -> LiveTab(
+                engine = viewModel.engine,
+                controller = viewModel.dashboard,
+                onConnect = onConnect,
+                onOpenDashboard = { showDashboard = true },
+                onOpenAccelTest = { showAccelTest = true },
+            )
             1 -> QueryTab(viewModel.engine)
             2 -> LogTab(viewModel.engine)
             TAB_CONTROL -> ControlTab(viewModel.control, viewModel.engine, onConnect)

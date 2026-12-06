@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.mirolab.teslable.sample.LogLine
 import dev.mirolab.teslable.sample.MonitorEngine
+import dev.mirolab.teslable.sample.tr
 
 /** Log 탭(SFR-016): 줄 수, 알 수 없는 이벤트 수, 마지막 줄들, 파일 위치, 메모와 Mark, 새 파일. */
 @Composable
@@ -47,7 +48,7 @@ fun LogTab(engine: MonitorEngine) {
         OutlinedTextField(
             value = memo,
             onValueChange = { memo = it.take(LogLine.MEMO_MAX) },
-            label = { Text("메모 (최대 ${LogLine.MEMO_MAX}자, 예: before: open driver door)") },
+            label = { Text(tr("메모 (최대 {0}자, 예: before: open driver door)", LogLine.MEMO_MAX)) },
             modifier = Modifier.fillMaxWidth(),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -55,11 +56,11 @@ fun LogTab(engine: MonitorEngine) {
                 engine.mark(memo)
                 memo = ""
             }) { Text("Mark") }
-            OutlinedButton(onClick = engine::newLogFile) { Text("새 파일") }
+            OutlinedButton(onClick = engine::newLogFile) { Text(tr("새 파일")) }
         }
 
         SectionTitle("마지막 줄 (최신이 아래)")
-        if (stats.lastLines.isEmpty()) Text("없음", style = MaterialTheme.typography.bodySmall)
+        if (stats.lastLines.isEmpty()) Text(tr("없음"), style = MaterialTheme.typography.bodySmall)
         stats.lastLines.forEach { MonoSmall(it) }
     }
 }

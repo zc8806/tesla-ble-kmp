@@ -7,6 +7,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
+import dev.mirolab.teslable.sample.tr
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
@@ -37,14 +38,14 @@ fun formatAgo(
 ): String {
     val s = (now.epochSecond - since.epochSecond).coerceAtLeast(0)
     return when {
-        s < SECONDS_PER_MINUTE -> "${s}초 전"
-        s < SECONDS_PER_HOUR -> "${s / SECONDS_PER_MINUTE}분 ${s % SECONDS_PER_MINUTE}초 전"
-        else -> "${s / SECONDS_PER_HOUR}시간 ${(s % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE}분 전"
+        s < SECONDS_PER_MINUTE -> tr("{0}초 전", s)
+        s < SECONDS_PER_HOUR -> tr("{0}분 {1}초 전", s / SECONDS_PER_MINUTE, s % SECONDS_PER_MINUTE)
+        else -> tr("{0}시간 {1}분 전", s / SECONDS_PER_HOUR, (s % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE)
     }
 }
 
 @Composable
-fun SectionTitle(text: String) = Text(text, style = MaterialTheme.typography.titleSmall, modifier = Modifier)
+fun SectionTitle(text: String) = Text(tr(text), style = MaterialTheme.typography.titleSmall, modifier = Modifier)
 
 @Composable
 fun MonoSmall(text: String) = Text(text, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
