@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class AccelerationEngineTest {
     @Test
@@ -32,5 +33,30 @@ class AccelerationEngineTest {
         // 再喂一帧静止，免手动重置回到 READY
         assertNull(engine.ingest(0.0, 20.1))
         assertEquals(AccelPhase.READY, engine.phase)
+    }
+
+    @Test
+    fun waitsForStopWhenResetWhileMovingAndLocksAllMilestonesTo200() {
+        val engine = AccelerationEngine()
+        engine.reset(currentSpeedKmh = 25.0)
+        assertEquals(AccelPhase.WAITING_FOR_STOP, engine.phase)
+
+        assertNull(engine.ingest(5.0, 1.0))
+        assertEquals(AccelPhase.WAITING_FOR_STOP, engine.phase)
+
+        assertNull(engine.ingest(0.0, 2.0))
+        assertEquals(AccelPhase.READY, engine.phase)
+
+        assertNull(engine.ingest(10.0, 3.0))
+        assertEquals(AccelPhase.RUNNING, engine.phase)
+        assertNull(engine.ingest(100.0, 6.0))
+        assertNull(engine.ingest(150.0, 9.0))
+        val record = engine.ingest(200.0, 14.0)
+        assertNotNull(record)
+        assertEquals(AccelPhase.COMPLETED, engine.phase)
+        assertNotNull(record.time0To100)
+        assertNotNull(record.time0To150)
+        assertNotNull(record.time0To200)
+        assertTrue(record.peakG > 0.0)
     }
 }
