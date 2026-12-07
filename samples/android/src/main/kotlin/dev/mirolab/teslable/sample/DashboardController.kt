@@ -15,8 +15,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 /** 仪表盘与加速测速页共用的实时遥测快照。车速由 VehicleDataSubscription 推送直出，无轮询、无动画。 */
 data class DashboardTelemetry(
@@ -63,6 +65,10 @@ class DashboardController(
 
     @Volatile private var infotainmentReady: Boolean = false
 
+    @Volatile private var lastSpeedChangeAtMs: Long = 0L
+
+    @Volatile private var lastObservedSpeedMph: Double? = null
+
     fun start() {
         scope.launch { runDriveSubscriptionLoop() }
         scope.launch { runAuxiliaryLoop() }
@@ -83,20 +89,26 @@ class DashboardController(
 
             try {
                 val sess = vehicle.startSession(setOf(VehicleDomain.INFOTAINMENT))
-                if (sess is VehicleResult.Failure) {
-                    delay(2_000)
+                if (sess !is VehicleResult.Success) {
+                    delay(1_500)
                     continue
                 }
                 infotainmentReady = true
 
-                var lastPushAtMs = System.currentTimeMillis()
+                var lastAnyPushAtMs = System.currentTimeMillis()
                 var lastFrameAtMs = 0L
                 val listener =
-                    scope.launch {
+                    scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                         vehicle.drivePushEvents.collect { data ->
                             val now = System.currentTimeMillis()
-                            lastPushAtMs = now
+                            lastAnyPushAtMs = now
+                            if (data.climate_state != null) applyAuxiliary(StateCategory.CLIMATE, data, now)
+                            if (data.charge_state != null) applyAuxiliary(StateCategory.CHARGE, data, now)
+                            if (data.media_state != null) applyAuxiliary(StateCategory.MEDIA, data, now)
+                            if (data.media_detail_state != null) applyAuxiliary(StateCategory.MEDIA_DETAIL, data, now)
+                            if (data.tire_pressure_state != null) applyAuxiliary(StateCategory.TIRE_PRESSURE, data, now)
                             val drive = data.drive_state ?: return@collect
+                            engine.notePushActivity(now)
                             val gapMs = if (lastFrameAtMs > 0L) (now - lastFrameAtMs).toInt().coerceAtLeast(0) else 0
                             lastFrameAtMs = now
                             applyDrive(drive, gapMs, now)
@@ -104,14 +116,15 @@ class DashboardController(
                     }
 
                 try {
-                    val sub = vehicle.subscribeDriveState(durationSeconds = 120, maxUpdateRateMs = 50)
-                    if (sub is VehicleResult.Failure) {
-                        delay(2_000)
+                    val sub = vehicle.subscribeDriveState(durationSeconds = 60, maxUpdateRateMs = 20)
+                    if (sub !is VehicleResult.Success) {
+                        delay(1_500)
                         continue
                     }
 
                     var subscribedAtMs = System.currentTimeMillis()
-                    lastPushAtMs = subscribedAtMs
+                    var lastUpgradeAtMs = 0L
+                    lastAnyPushAtMs = subscribedAtMs
                     while (scope.isActive &&
                         appForeground &&
                         !isKeyBusy() &&
@@ -120,18 +133,31 @@ class DashboardController(
                     ) {
                         delay(1_000)
                         val now = System.currentTimeMillis()
-                        if (now - lastPushAtMs > 20_000L) break
-                        if (now - subscribedAtMs >= 90_000L) {
-                            val renew = vehicle.subscribeDriveState(durationSeconds = 120, maxUpdateRateMs = 50)
+                        if (vehicle.needsDriveSubscriptionUpgrade && now - lastUpgradeAtMs >= 3_000L) {
+                            lastUpgradeAtMs = now
+                            val upgrade = vehicle.subscribeDriveState(durationSeconds = 60, maxUpdateRateMs = 20)
+                            if (upgrade is VehicleResult.Success) {
+                                subscribedAtMs = System.currentTimeMillis()
+                            }
+                            continue
+                        }
+                        if (now - lastAnyPushAtMs > 20_000L) break
+                        if (now - subscribedAtMs >= 45_000L) {
+                            val renew = vehicle.subscribeDriveState(durationSeconds = 60, maxUpdateRateMs = 20)
                             if (renew !is VehicleResult.Success) break
                             subscribedAtMs = System.currentTimeMillis()
                         }
+                    }
+                    if ((!appForeground || isKeyBusy()) &&
+                        (engine.link.value as? LinkState.Connected<Vehicle>)?.vehicle === vehicle
+                    ) {
+                        runCatching { vehicle.cancelDriveSubscription(timeout = 1.seconds) }
                     }
                 } finally {
                     listener.cancel()
                 }
             } catch (_: Throwable) {
-                delay(2_000)
+                delay(1_500)
             }
         }
     }
@@ -142,50 +168,68 @@ class DashboardController(
         var lastClimateAt = 0L
         var lastTireAt = 0L
         var lastChargeAt = 0L
+        var auxBackoffUntilMs = 0L
         while (scope.isActive) {
-            delay(1_500)
+            delay(3_500)
             val vehicle = (engine.link.value as? LinkState.Connected<Vehicle>)?.vehicle
-            if (!appForeground || !dashboardVisible || !infotainmentReady || vehicle == null || isKeyBusy()) continue
             val now = System.currentTimeMillis()
+            if (!appForeground ||
+                !dashboardVisible ||
+                !infotainmentReady ||
+                vehicle == null ||
+                isKeyBusy() ||
+                now < auxBackoffUntilMs ||
+                now - lastSpeedChangeAtMs < 2_500L
+            ) {
+                continue
+            }
             val category =
                 when {
-                    now - lastMediaAt >= 10_000L -> {
+                    now - lastMediaAt >= 20_000L -> {
                         lastMediaAt = now
                         StateCategory.MEDIA
                     }
 
-                    now - lastMediaDetailAt >= 10_000L -> {
+                    now - lastMediaDetailAt >= 25_000L -> {
                         lastMediaDetailAt = now
                         StateCategory.MEDIA_DETAIL
                     }
 
-                    now - lastClimateAt >= 20_000L -> {
+                    now - lastClimateAt >= 45_000L -> {
                         lastClimateAt = now
                         StateCategory.CLIMATE
                     }
 
-                    now - lastChargeAt >= 45_000L -> {
-                        lastChargeAt = now
-                        StateCategory.CHARGE
-                    }
-
-                    now - lastTireAt >= 30_000L -> {
+                    now - lastTireAt >= 60_000L -> {
                         lastTireAt = now
                         StateCategory.TIRE_PRESSURE
                     }
 
-                    else -> null
+                    now - lastChargeAt >= 60_000L -> {
+                        lastChargeAt = now
+                        StateCategory.CHARGE
+                    }
+
+                    else -> {
+                        null
+                    }
                 } ?: continue
 
             when (val res = vehicle.getState(category, timeout = 1_500.milliseconds)) {
-                is VehicleResult.Success -> applyAuxiliary(category, res.value, System.currentTimeMillis())
+                is VehicleResult.Success -> {
+                    applyAuxiliary(category, res.value, System.currentTimeMillis())
+                }
+
                 is VehicleResult.Failure -> {
                     if (res.error == dev.mirolab.teslable.model.VehicleError.NoSession) {
                         infotainmentReady = false
                     }
+                    auxBackoffUntilMs = System.currentTimeMillis() + 10_000L
                 }
 
-                is VehicleResult.Uncertain -> Unit
+                is VehicleResult.Uncertain -> {
+                    auxBackoffUntilMs = System.currentTimeMillis() + 10_000L
+                }
             }
         }
     }
@@ -195,15 +239,36 @@ class DashboardController(
         gapMs: Int,
         nowMs: Long,
     ) {
-        val mph = drive.speed_float?.toDouble() ?: drive.speed?.toDouble()
-        val kmhPrecise = mph?.let { it * MPH_TO_KMH }
-        val kmhInt = kmhPrecise?.roundToInt() ?: mutableTelemetry.value.speedKmh
-        val gear = drive.shift_state?.let(::shiftName) ?: mutableTelemetry.value.gear
-        val power = drive.power?.toDouble() ?: mutableTelemetry.value.powerKw
+        val prev = mutableTelemetry.value
+        val gear = drive.shift_state?.let(::shiftName) ?: prev.gear
+        val vcsecGear =
+            engine.live.value.items[LiveItemKey.GEAR]
+                ?.value
+        val isParked = gear == "P" || vcsecGear == "PARK"
+        val incomingMph = drive.speed_float?.toDouble() ?: drive.speed?.toDouble()
+        val resolvedKmh: Double? =
+            when {
+                incomingMph != null -> incomingMph * MPH_TO_KMH
+                isParked -> 0.0
+                (prev.preciseKmh ?: 0.0) <= STATIONARY_NORMALIZE_KMH || nowMs - prev.lastDriveAtMs >= 5_000L -> 0.0
+                else -> prev.preciseKmh
+            }
+        val resolvedMph = resolvedKmh?.let { it / MPH_TO_KMH }
+        if (resolvedMph != null) {
+            val prevMph = lastObservedSpeedMph
+            if (prevMph == null) {
+                lastObservedSpeedMph = resolvedMph
+            } else if (abs(resolvedMph - prevMph) >= 0.4) {
+                lastObservedSpeedMph = resolvedMph
+                lastSpeedChangeAtMs = nowMs
+            }
+        }
+        val kmhInt = resolvedKmh?.roundToInt() ?: prev.speedKmh
+        val power = drive.power?.toDouble() ?: prev.powerKw
         mutableTelemetry.update {
             it.copy(
                 speedKmh = kmhInt,
-                preciseKmh = kmhPrecise ?: it.preciseKmh,
+                preciseKmh = resolvedKmh,
                 gear = gear,
                 powerKw = power,
                 pushIntervalMs = gapMs,
@@ -220,7 +285,11 @@ class DashboardController(
         when (category) {
             StateCategory.MEDIA -> {
                 val m = data.media_state ?: return
-                val playing = m.media_playback_status?.name?.uppercase()?.contains("PLAYING") == true
+                val playing =
+                    m.media_playback_status
+                        ?.name
+                        ?.uppercase()
+                        ?.contains("PLAYING") == true
                 mutableTelemetry.update {
                     it.copy(
                         mediaPlaying = playing,
@@ -285,7 +354,9 @@ class DashboardController(
                 }
             }
 
-            else -> Unit
+            else -> {
+                Unit
+            }
         }
     }
 
@@ -300,5 +371,6 @@ class DashboardController(
 
     private companion object {
         const val MPH_TO_KMH = 1.609344
+        const val STATIONARY_NORMALIZE_KMH = 4.0
     }
 }

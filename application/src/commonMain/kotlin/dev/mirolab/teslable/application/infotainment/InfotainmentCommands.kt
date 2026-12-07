@@ -4,12 +4,15 @@
 // (builders in MediaActions.kt), software update (SoftwareUpdateActions.kt), Ping
 package dev.mirolab.teslable.application.infotainment
 
+import com.squareup.wire.Instant
 import com.tesla.generated.carserver.common.ChargeSchedule
 import com.tesla.generated.carserver.common.PreconditionSchedule
 import com.tesla.generated.carserver.server.Action
+import com.tesla.generated.carserver.server.CancelVehicleDataSubscription
 import com.tesla.generated.carserver.server.Ping
 import com.tesla.generated.carserver.server.Response
 import com.tesla.generated.carserver.server.VehicleAction
+import com.tesla.generated.carserver.server.VehicleDataAck
 import com.tesla.generated.carserver.server.VehicleDataSubscription
 import com.tesla.generated.carserver.vehicle.VehicleData
 import com.tesla.generated.universalmessage.Domain
@@ -76,23 +79,69 @@ public class InfotainmentCommands(
         }
 
     /**
-     * Experimental: send `VehicleDataSubscription` to test whether Infotainment pushes `drive_state` over BLE.
+     * Experimental: send `VehicleDataSubscription` to stream high-frequency `drive_state` (and optional dashboard
+     * states) over BLE, optionally attaching `PiiKeyRequest` so encrypted sections can be unwrapped locally.
      */
+    @Suppress("LongParameterList")
     public suspend fun subscribeDriveState(
-        durationSeconds: Int = 120,
-        pingSeconds: Int = 15,
-        maxUpdateRateMs: Int = 50,
+        durationSeconds: Int = DEFAULT_SUB_DURATION_SECONDS,
+        pingSeconds: Int = DEFAULT_SUB_PING_SECONDS,
+        maxUpdateRateMs: Int = DEFAULT_DRIVE_UPDATE_RATE_MS,
+        subscriberPublicKey: String? = null,
+        includeDashboardStates: Boolean = false,
         timeout: Duration = send.commandTimeout,
     ): VehicleResult<Response> {
+        val piiReq =
+            subscriberPublicKey
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { VehicleDataSubscription.PiiKeyRequest(subscriber_public_key = it) }
         val action =
             Action(
                 vehicleAction =
                     VehicleAction(
                         vehicleDataSubscription =
                             VehicleDataSubscription(
+                                pii_key_request = piiReq,
                                 subscription_duration_s = durationSeconds,
                                 subscription_ping_s = pingSeconds,
                                 drive_state_max_update_rate_ms = maxUpdateRateMs,
+                                closures_state_max_update_rate_ms = if (includeDashboardStates) CLOSURES_UPDATE_RATE_MS else 0,
+                                climate_state_max_update_rate_ms = if (includeDashboardStates) AUX_STATE_UPDATE_RATE_MS else 0,
+                                charge_state_max_update_rate_ms = if (includeDashboardStates) AUX_STATE_UPDATE_RATE_MS else 0,
+                            ),
+                    ),
+            )
+        return execute(action, timeout)
+    }
+
+    /** Experimental: cancel active `VehicleDataSubscription` so the vehicle stops sending BLE push notifications. */
+    public suspend fun cancelDriveSubscription(timeout: Duration = send.commandTimeout): VehicleResult<Unit> =
+        command(VehicleAction(cancelVehicleDataSubscription = CancelVehicleDataSubscription()), timeout)
+
+    /**
+     * Experimental: acknowledge pushed `VehicleData` timestamps or report `decryption_error_field` numbers so the
+     * vehicle keeps streaming without window throttling and refreshes PII keys when needed.
+     */
+    @Suppress("LongParameterList")
+    public suspend fun ackVehicleData(
+        driveTimestamp: Instant? = null,
+        climateTimestamp: Instant? = null,
+        chargeTimestamp: Instant? = null,
+        closuresTimestamp: Instant? = null,
+        decryptionErrorFields: List<Int> = emptyList(),
+        timeout: Duration = send.commandTimeout,
+    ): VehicleResult<Response> {
+        val action =
+            Action(
+                vehicleAction =
+                    VehicleAction(
+                        vehicleDataAck =
+                            VehicleDataAck(
+                                drive_state_timestamp = driveTimestamp,
+                                climate_state_timestamp = climateTimestamp,
+                                charge_state_timestamp = chargeTimestamp,
+                                closures_state_timestamp = closuresTimestamp,
+                                decryption_error_field = decryptionErrorFields,
                             ),
                     ),
             )
@@ -402,4 +451,12 @@ public class InfotainmentCommands(
         built: VehicleResult<VehicleAction>,
         timeout: Duration,
     ): VehicleResult<Unit> = command(built.valueOr { return it.toResult() }, timeout)
+
+    private companion object {
+        private const val DEFAULT_SUB_DURATION_SECONDS = 120
+        private const val DEFAULT_SUB_PING_SECONDS = 15
+        private const val DEFAULT_DRIVE_UPDATE_RATE_MS = 20
+        private const val CLOSURES_UPDATE_RATE_MS = 1_000
+        private const val AUX_STATE_UPDATE_RATE_MS = 5_000
+    }
 }

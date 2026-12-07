@@ -107,12 +107,18 @@ public interface Vehicle {
     /** Experimental: unsolicited Infotainment VehicleData pushes (e.g. from [subscribeDriveState]). */
     public val drivePushEvents: Flow<VehicleData>
 
+    /** Experimental: true when encrypted push frames arrived without a PII key and an untried public-key format remains. */
+    public val needsDriveSubscriptionUpgrade: Boolean
+
     /** Experimental: send `VehicleDataSubscription` for `drive_state` and return a diagnostic summary string. */
     public suspend fun subscribeDriveState(
         durationSeconds: Int = 120,
-        maxUpdateRateMs: Int = 50,
+        maxUpdateRateMs: Int = 20,
         timeout: Duration? = null,
     ): VehicleResult<String>
+
+    /** Experimental: cancel active `VehicleDataSubscription` so the vehicle stops streaming push notifications. */
+    public suspend fun cancelDriveSubscription(timeout: Duration? = null): VehicleResult<Unit>
 
     /** 화이트리스트 요약(FR-032). 인증 없음. */
     public suspend fun keySummary(timeout: Duration? = null): VehicleResult<WhitelistSummary>

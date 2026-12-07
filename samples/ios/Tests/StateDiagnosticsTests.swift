@@ -490,5 +490,63 @@ final class StateDiagnosticsModelTests: XCTestCase {
         XCTAssertEqual(model.lastCharge?.fields.first?.value, "CHARGE")
         XCTAssertNil(model.reading, "auxiliary dashboard polls must not overwrite manual Query reading")
         XCTAssertTrue(backend.logged.isEmpty, "auxiliary dashboard polls must not flood monitor logs")
+
+        link.fetch = .uncertain(.noReply(afterSend: true))
+        let timedOut = await model.pollAuxiliary(.media)
+        XCTAssertEqual(timedOut, .failed, "timeout returns .failed so MonitorModel backs off and protects speed stream")
+    }
+
+    func testDeltaDriveMergePreservesCruisingSpeedNormalizesStopAndTracksActiveSpeedChanges() {
+        becomeReady()
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+
+        // 1. 起步加速到 40 mph (~64 km/h)
+        model.applyPushedDrive(
+            values: DriveValues(speed: 0, speedFloat: 0, shift: "D", power: 0),
+            vcsecGear: "DRIVE",
+            intervalMs: 0,
+            now: t0
+        )
+        XCTAssertFalse(model.isSpeedActivelyChanging(now: t0))
+
+        let t1 = t0.addingTimeInterval(0.08)
+        model.applyPushedDrive(
+            values: DriveValues(speed: 40, speedFloat: 40.2, shift: nil, power: 120),
+            vcsecGear: "DRIVE",
+            intervalMs: 80,
+            now: t1
+        )
+        XCTAssertTrue(model.isSpeedActivelyChanging(now: t1.addingTimeInterval(1.0)), "auxiliary polls must yield during speed changes")
+        XCTAssertFalse(model.isSpeedActivelyChanging(now: t1.addingTimeInterval(3.0)), "quiet window expires once cruising steadily")
+
+        // 2. 行驶中收到仅包含 power 的增量帧（speed/speedFloat 省略为 nil）→ 保留 65 km/h，绝不闪跳 0
+        let t2 = t1.addingTimeInterval(0.08)
+        model.applyPushedDrive(
+            values: DriveValues(speed: nil, speedFloat: nil, shift: nil, power: 85),
+            vcsecGear: "DRIVE",
+            intervalMs: 80,
+            now: t2
+        )
+        XCTAssertEqual(model.lastDrive.flatMap(ClusterState.kmh), "65")
+        XCTAssertEqual(model.lastDrive?.fields.first { $0.label == "shift_state" }?.value, "D")
+        XCTAssertEqual(model.lastDrive?.fields.first { $0.label == "power" }?.value, "85")
+
+        // 3. 减速到 1.2 mph 后下一帧车机把 speed/speedFloat 置为 nil（静止）→ 立即归一为 0.0 km/h，测速页可自动进入 READY
+        let t3 = t2.addingTimeInterval(2.0)
+        model.applyPushedDrive(
+            values: DriveValues(speed: 1, speedFloat: 1.2, shift: nil, power: -15),
+            vcsecGear: "DRIVE",
+            intervalMs: 80,
+            now: t3
+        )
+        let t4 = t3.addingTimeInterval(0.08)
+        model.applyPushedDrive(
+            values: DriveValues(speed: nil, speedFloat: nil, shift: nil, power: 0),
+            vcsecGear: "DRIVE",
+            intervalMs: 80,
+            now: t4
+        )
+        XCTAssertEqual(model.lastDrive.flatMap(ClusterState.kmh), "0")
+        XCTAssertEqual(model.lastDrive.flatMap(AccelerationEngine.preciseKmh), 0.0)
     }
 }

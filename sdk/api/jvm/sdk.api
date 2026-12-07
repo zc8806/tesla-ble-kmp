@@ -110,6 +110,8 @@ public abstract interface class dev/mirolab/teslable/Vehicle {
 	public static synthetic fun batchRemoveChargeSchedules-51bEbmg$default (Ldev/mirolab/teslable/Vehicle;ZZZLkotlin/time/Duration;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public abstract fun batchRemovePreconditionSchedules-51bEbmg (ZZZLkotlin/time/Duration;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun batchRemovePreconditionSchedules-51bEbmg$default (Ldev/mirolab/teslable/Vehicle;ZZZLkotlin/time/Duration;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public abstract fun cancelDriveSubscription-dnQKTGw (Lkotlin/time/Duration;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun cancelDriveSubscription-dnQKTGw$default (Ldev/mirolab/teslable/Vehicle;Lkotlin/time/Duration;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public abstract fun cancelSoftwareUpdate-dnQKTGw (Lkotlin/time/Duration;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun cancelSoftwareUpdate-dnQKTGw$default (Ldev/mirolab/teslable/Vehicle;Lkotlin/time/Duration;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public abstract fun chargeMaxRange-dnQKTGw (Lkotlin/time/Duration;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -142,8 +144,10 @@ public abstract interface class dev/mirolab/teslable/Vehicle {
 	public abstract fun flashLights-dnQKTGw (Lkotlin/time/Duration;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun flashLights-dnQKTGw$default (Ldev/mirolab/teslable/Vehicle;Lkotlin/time/Duration;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public abstract fun getConnection ()Lkotlinx/coroutines/flow/StateFlow;
+	public abstract fun getDrivePushEvents ()Lkotlinx/coroutines/flow/Flow;
 	public abstract fun getEvents ()Lkotlinx/coroutines/flow/Flow;
 	public abstract fun getHasKey ()Z
+	public abstract fun getNeedsDriveSubscriptionUpgrade ()Z
 	public fun getScanObservation ()Ldev/mirolab/teslable/port/ConnectScanObservation;
 	public abstract fun getSessions ()Lkotlinx/coroutines/flow/StateFlow;
 	public abstract fun getState-Kx4hsE0 (Ldev/mirolab/teslable/model/StateCategory;Lkotlin/time/Duration;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -229,6 +233,8 @@ public abstract interface class dev/mirolab/teslable/Vehicle {
 	public static synthetic fun startSession-Kx4hsE0$default (Ldev/mirolab/teslable/Vehicle;Ljava/util/Set;Lkotlin/time/Duration;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public abstract fun stopTonneau-dnQKTGw (Lkotlin/time/Duration;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun stopTonneau-dnQKTGw$default (Ldev/mirolab/teslable/Vehicle;Lkotlin/time/Duration;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public abstract fun subscribeDriveState-5_5nbZA (IILkotlin/time/Duration;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun subscribeDriveState-5_5nbZA$default (Ldev/mirolab/teslable/Vehicle;IILkotlin/time/Duration;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public abstract fun toggleMediaPlayback-dnQKTGw (Lkotlin/time/Duration;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun toggleMediaPlayback-dnQKTGw$default (Ldev/mirolab/teslable/Vehicle;Lkotlin/time/Duration;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public abstract fun unlock-dnQKTGw (Lkotlin/time/Duration;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -255,6 +261,7 @@ public final class dev/mirolab/teslable/Vehicle$DefaultImpls {
 	public static synthetic fun autoSecureVehicle-dnQKTGw$default (Ldev/mirolab/teslable/Vehicle;Lkotlin/time/Duration;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun batchRemoveChargeSchedules-51bEbmg$default (Ldev/mirolab/teslable/Vehicle;ZZZLkotlin/time/Duration;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun batchRemovePreconditionSchedules-51bEbmg$default (Ldev/mirolab/teslable/Vehicle;ZZZLkotlin/time/Duration;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun cancelDriveSubscription-dnQKTGw$default (Ldev/mirolab/teslable/Vehicle;Lkotlin/time/Duration;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun cancelSoftwareUpdate-dnQKTGw$default (Ldev/mirolab/teslable/Vehicle;Lkotlin/time/Duration;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun chargeMaxRange-dnQKTGw$default (Ldev/mirolab/teslable/Vehicle;Lkotlin/time/Duration;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun chargeStandardRange-dnQKTGw$default (Ldev/mirolab/teslable/Vehicle;Lkotlin/time/Duration;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
@@ -312,6 +319,7 @@ public final class dev/mirolab/teslable/Vehicle$DefaultImpls {
 	public static synthetic fun setVolume-Kx4hsE0$default (Ldev/mirolab/teslable/Vehicle;FLkotlin/time/Duration;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun startSession-Kx4hsE0$default (Ldev/mirolab/teslable/Vehicle;Ljava/util/Set;Lkotlin/time/Duration;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun stopTonneau-dnQKTGw$default (Ldev/mirolab/teslable/Vehicle;Lkotlin/time/Duration;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun subscribeDriveState-5_5nbZA$default (Ldev/mirolab/teslable/Vehicle;IILkotlin/time/Duration;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun toggleMediaPlayback-dnQKTGw$default (Ldev/mirolab/teslable/Vehicle;Lkotlin/time/Duration;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun unlock-dnQKTGw$default (Ldev/mirolab/teslable/Vehicle;Lkotlin/time/Duration;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun vehicleStatus-dnQKTGw$default (Ldev/mirolab/teslable/Vehicle;Lkotlin/time/Duration;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;

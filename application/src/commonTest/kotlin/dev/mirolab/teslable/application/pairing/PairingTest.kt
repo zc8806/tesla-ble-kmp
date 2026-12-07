@@ -22,13 +22,13 @@ import dev.mirolab.teslable.testing.FakeVehicle
 import dev.mirolab.teslable.testing.TestCrypto
 import dev.mirolab.teslable.util.hexToBytes
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import okio.ByteString.Companion.toByteString
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import okio.ByteString.Companion.toByteString
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -102,7 +102,8 @@ class PairingTest {
         // 实车日志：等刷卡超时是作为发往 DOMAIN_BROADCAST 的 RoutableMessage 来的，不应等满 timeout 再 TimedOut
         runTest {
             val h = dispatcherHarness()
-            val timedOut = WhitelistOperation_information_E.WHITELISTOPERATION_INFORMATION_LOCAL_ENTITY_AUTH_FAILED_TIMED_OUT_WAITING_FOR_TAP
+            val timedOut =
+                WhitelistOperation_information_E.WHITELISTOPERATION_INFORMATION_LOCAL_ENTITY_AUTH_FAILED_TIMED_OUT_WAITING_FOR_TAP
             val broadcast =
                 RoutableMessage(
                     from_destination = Destination(domain = vcsec),

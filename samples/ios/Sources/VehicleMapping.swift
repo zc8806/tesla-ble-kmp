@@ -106,18 +106,22 @@ extension DiagnosticCategory {
 /// 나머지 9개 범주는 `VehicleMappingCategories.swift` 에 있다.
 /// `getState` 의 값은 여기서 `StateField` 로만 나가고, 로그 쪽(`StateLogEntry`)으로는 흐르지 않는다(FR-112).
 enum StateFields {
+    static func driveValues(from data: VehicleData) -> DriveValues {
+        let d = data.drive_state
+        return DriveValues(
+            speed: d?.speed.map { Int($0.int32Value) },
+            speedFloat: d?.speed_float.map { $0.floatValue },
+            shift: d?.shift_state.flatMap(shiftName),
+            power: d?.power.map { Int($0.int32Value) },
+            odometer: d?.odometer_in_hundredths_of_a_mile.map { Int($0.int32Value) },
+            timestamp: d?.timestamp.map { $0.getEpochSecond() }
+        )
+    }
+
     static func extract(_ category: DiagnosticCategory, from data: VehicleData) -> [StateField] {
         switch category {
         case .drive:
-            let d = data.drive_state
-            return StateDiagnostics.fields(drive: DriveValues(
-                speed: d?.speed.map { Int($0.int32Value) },
-                speedFloat: d?.speed_float.map { $0.floatValue },
-                shift: d?.shift_state.flatMap(shiftName),
-                power: d?.power.map { Int($0.int32Value) },
-                odometer: d?.odometer_in_hundredths_of_a_mile.map { Int($0.int32Value) },
-                timestamp: d?.timestamp.map { $0.getEpochSecond() }
-            ))
+            return StateDiagnostics.fields(drive: driveValues(from: data))
         case .media:
             let m = data.media_state
             return StateDiagnostics.fields(media: MediaValues(

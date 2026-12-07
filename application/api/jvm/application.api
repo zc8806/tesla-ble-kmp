@@ -12,6 +12,7 @@ public final class dev/mirolab/teslable/application/dispatcher/Dispatcher {
 	public synthetic fun <init> (Ldev/mirolab/teslable/port/Transport;Ldev/mirolab/teslable/port/EcdhPrivateKey;Ldev/mirolab/teslable/port/CryptoPrimitives;Ldev/mirolab/teslable/port/RandomSource;Lkotlinx/coroutines/CoroutineScope;Lkotlin/time/TimeSource;Ldev/mirolab/teslable/port/TeslaLogger;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun close (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun exportSessions (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun getInfotainmentPushes ()Lkotlinx/coroutines/flow/SharedFlow;
 	public final fun getMaxLatency-UwyO8pc ()J
 	public final fun getPlainBroadcasts ()Lkotlinx/coroutines/flow/SharedFlow;
 	public final fun getRetryInterval-UwyO8pc ()J
@@ -104,6 +105,8 @@ public final class dev/mirolab/teslable/application/dispatcher/SessionState$Comp
 
 public final class dev/mirolab/teslable/application/infotainment/InfotainmentCommands {
 	public fun <init> (Ldev/mirolab/teslable/application/vehicle/SendWithRetry;)V
+	public final fun ackVehicleData-x2RqbK4 (Ljava/time/Instant;Ljava/time/Instant;Ljava/time/Instant;Ljava/time/Instant;Ljava/util/List;JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun ackVehicleData-x2RqbK4$default (Ldev/mirolab/teslable/application/infotainment/InfotainmentCommands;Ljava/time/Instant;Ljava/time/Instant;Ljava/time/Instant;Ljava/time/Instant;Ljava/util/List;JLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun addChargeSchedule-8Mi8wO0 (Lcom/tesla/generated/carserver/common/ChargeSchedule;JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun addChargeSchedule-8Mi8wO0$default (Ldev/mirolab/teslable/application/infotainment/InfotainmentCommands;Lcom/tesla/generated/carserver/common/ChargeSchedule;JLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun addPreconditionSchedule-8Mi8wO0 (Lcom/tesla/generated/carserver/common/PreconditionSchedule;JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -114,6 +117,8 @@ public final class dev/mirolab/teslable/application/infotainment/InfotainmentCom
 	public static synthetic fun batchRemoveChargeSchedules-zkXUZaI$default (Ldev/mirolab/teslable/application/infotainment/InfotainmentCommands;ZZZJLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun batchRemovePreconditionSchedules-zkXUZaI (ZZZJLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun batchRemovePreconditionSchedules-zkXUZaI$default (Ldev/mirolab/teslable/application/infotainment/InfotainmentCommands;ZZZJLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun cancelDriveSubscription-VtjQ1oo (JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun cancelDriveSubscription-VtjQ1oo$default (Ldev/mirolab/teslable/application/infotainment/InfotainmentCommands;JLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun cancelSoftwareUpdate-VtjQ1oo (JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun cancelSoftwareUpdate-VtjQ1oo$default (Ldev/mirolab/teslable/application/infotainment/InfotainmentCommands;JLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun chargeMaxRange-VtjQ1oo (JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -202,6 +207,8 @@ public final class dev/mirolab/teslable/application/infotainment/InfotainmentCom
 	public static synthetic fun setSunroof-8Mi8wO0$default (Ldev/mirolab/teslable/application/infotainment/InfotainmentCommands;IJLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun setVolume-8Mi8wO0 (FJLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun setVolume-8Mi8wO0$default (Ldev/mirolab/teslable/application/infotainment/InfotainmentCommands;FJLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun subscribeDriveState-x2RqbK4 (IIILjava/lang/String;ZJLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun subscribeDriveState-x2RqbK4$default (Ldev/mirolab/teslable/application/infotainment/InfotainmentCommands;IIILjava/lang/String;ZJLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun toggleMediaPlayback-VtjQ1oo (JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun toggleMediaPlayback-VtjQ1oo$default (Ldev/mirolab/teslable/application/infotainment/InfotainmentCommands;JLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun ventWindows-VtjQ1oo (JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -215,6 +222,47 @@ public final class dev/mirolab/teslable/application/infotainment/InfotainmentCom
 public final class dev/mirolab/teslable/application/infotainment/InfotainmentResponses {
 	public static final field INSTANCE Ldev/mirolab/teslable/application/infotainment/InfotainmentResponses;
 	public final fun interpret ([B)Ldev/mirolab/teslable/model/VehicleResult;
+}
+
+public final class dev/mirolab/teslable/application/infotainment/PiiKeyFormat : java/lang/Enum {
+	public static final field BASE64_RAW Ldev/mirolab/teslable/application/infotainment/PiiKeyFormat;
+	public static final field BASE64_SPKI Ldev/mirolab/teslable/application/infotainment/PiiKeyFormat;
+	public static final field HEX_RAW Ldev/mirolab/teslable/application/infotainment/PiiKeyFormat;
+	public static final field NONE Ldev/mirolab/teslable/application/infotainment/PiiKeyFormat;
+	public static final field PEM_SPKI Ldev/mirolab/teslable/application/infotainment/PiiKeyFormat;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/mirolab/teslable/application/infotainment/PiiKeyFormat;
+	public static fun values ()[Ldev/mirolab/teslable/application/infotainment/PiiKeyFormat;
+}
+
+public final class dev/mirolab/teslable/application/infotainment/PiiSubscriptionCodec {
+	public static final field Companion Ldev/mirolab/teslable/application/infotainment/PiiSubscriptionCodec$Companion;
+	public static final field FIELD_CHARGE_STATE I
+	public static final field FIELD_CLIMATE_STATE I
+	public static final field FIELD_CLOSURES_STATE I
+	public static final field FIELD_DRIVE_STATE I
+	public static final field FIELD_MEDIA_DETAIL_STATE I
+	public static final field FIELD_MEDIA_STATE I
+	public static final field FIELD_TIRE_PRESSURE_STATE I
+	public fun <init> (Ldev/mirolab/teslable/port/EcdhPrivateKey;Ldev/mirolab/teslable/port/CryptoPrimitives;Ldev/mirolab/teslable/port/TeslaLogger;)V
+	public synthetic fun <init> (Ldev/mirolab/teslable/port/EcdhPrivateKey;Ldev/mirolab/teslable/port/CryptoPrimitives;Ldev/mirolab/teslable/port/TeslaLogger;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun candidateFormats ()Ljava/util/List;
+	public final fun encodeSubscriberPublicKey (Ldev/mirolab/teslable/application/infotainment/PiiKeyFormat;)Ljava/lang/String;
+	public final fun noteFormatAccepted (Ldev/mirolab/teslable/application/infotainment/PiiKeyFormat;)V
+	public final fun noteFormatAttempted (Ldev/mirolab/teslable/application/infotainment/PiiKeyFormat;)V
+	public final fun processResponse (Lcom/tesla/generated/carserver/server/Response;Ldev/mirolab/teslable/model/PublicKeyBytes;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun resolveVehicleData (Lcom/tesla/generated/carserver/vehicle/VehicleData;Ldev/mirolab/teslable/model/PublicKeyBytes;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun shouldUpgradeForPiiKey ()Z
+}
+
+public final class dev/mirolab/teslable/application/infotainment/PiiSubscriptionCodec$Companion {
+}
+
+public final class dev/mirolab/teslable/application/infotainment/ResolvedVehiclePush {
+	public fun <init> (Lcom/tesla/generated/carserver/vehicle/VehicleData;Ljava/util/List;Ljava/util/List;)V
+	public final fun getData ()Lcom/tesla/generated/carserver/vehicle/VehicleData;
+	public final fun getDecryptedFieldNumbers ()Ljava/util/List;
+	public final fun getFailedFieldNumbers ()Ljava/util/List;
 }
 
 public final class dev/mirolab/teslable/application/logging/SafeLogger : dev/mirolab/teslable/port/TeslaLogger {
@@ -369,12 +417,15 @@ public final class dev/mirolab/teslable/application/vehicle/VehicleSession {
 	public final fun getHandshake ()Ldev/mirolab/teslable/application/dispatcher/HandshakeFlow;
 	public final fun getInfo ()Ldev/mirolab/teslable/application/vcsec/VehicleInfoQueries;
 	public final fun getInfotainment ()Ldev/mirolab/teslable/application/infotainment/InfotainmentCommands;
+	public final fun getInfotainmentPushes ()Lkotlinx/coroutines/flow/SharedFlow;
 	public final fun getKeys ()Ldev/mirolab/teslable/application/vcsec/KeyManagement;
 	public final fun getPairing ()Ldev/mirolab/teslable/application/pairing/Pairing;
+	public final fun getPiiCodec ()Ldev/mirolab/teslable/application/infotainment/PiiSubscriptionCodec;
 	public final fun getRetryInterval-UwyO8pc ()J
 	public final fun getSend ()Ldev/mirolab/teslable/application/vehicle/SendWithRetry;
 	public final fun getSessionEvents ()Lkotlinx/coroutines/flow/SharedFlow;
 	public final fun getVcsec ()Ldev/mirolab/teslable/application/vcsec/VcsecCommands;
+	public final fun infotainmentVehiclePublicKey (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun isReady (Lcom/tesla/generated/universalmessage/Domain;)Z
 	public final fun startSession-8Mi8wO0 (Ljava/util/Set;JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun startSession-8Mi8wO0$default (Ldev/mirolab/teslable/application/vehicle/VehicleSession;Ljava/util/Set;JLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;

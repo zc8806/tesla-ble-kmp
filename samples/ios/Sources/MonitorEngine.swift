@@ -62,6 +62,9 @@ final class ObserveLogger: NSObject, TeslaLogger, @unchecked Sendable {
             let text = message()
             sink.write(LogLine.observe(ts: sink.stamp(), text: text))
             debug.log(level: level, tag: tag, message: { text })
+        } else if tag == "ble" && level == .debug {
+            // 高频车速推送期间跳过每帧 660 字符 Hex 拼接与同步 NSLog IPC，消除接收链路阻塞
+            return
         } else {
             debug.log(level: level, tag: tag, message: message)
         }
@@ -173,6 +176,8 @@ final class MonitorEngine: @unchecked Sendable {
     private var eventsTask: Task<(), Never>?
     private var pollTask: Task<(), Never>?
     private let queryNow = WakeSignal()
+    private var manualQueryRequested = false
+    private var lastPushAt: Date = .distantPast
     /// 연결 직후 첫 조회가 끝나기 전에는 키·제어 탭의 자동 등록 확인(`listKeys()`)을 늦춘다(#128).
     private let initialQueries = InitialQueryGate()
     private var loop: ConnectionLoop<VehicleBox>!
@@ -302,7 +307,15 @@ final class MonitorEngine: @unchecked Sendable {
         queryNow.send() // 새 주기로 바로 한 번 조회하고 다시 센다
     }
 
-    func requestQuery() { queryNow.send() }
+    func requestQuery() {
+        lock.withLock { manualQueryRequested = true }
+        queryNow.send()
+    }
+
+    /// 记录收到实时车速推送帧，用于在高频推流期间抑制冗余的周期 `vehicleStatus()` 轮询。
+    func notePushActivity() {
+        lock.withLock { lastPushAt = Date() }
+    }
 
     /// Mark 버튼. 메모가 비어 있으면 무시한다.
     func mark(_ memo: String) {
@@ -574,6 +587,8 @@ final class MonitorEngine: @unchecked Sendable {
         queryNow.clear()
         // 새 연결의 세대를 여기서 먼저 올린다. 조회가 이벤트 구독보다 먼저 끝나도 새 연결의 것으로 센다.
         let started = lock.withLock { () -> LiveState in
+            manualQueryRequested = false
+            lastPushAt = .distantPast
             live = LiveReducer.linkStarted(live)
             return live
         }
@@ -624,9 +639,16 @@ final class MonitorEngine: @unchecked Sendable {
     private func pollLoop(_ box: VehicleBox, epoch: Int) async {
         var first = true
         while !Task.isCancelled {
-            // 仅连接后的首次查询查全量（含 keySummary + 12 趟 listKeys）；
-            // 后续周期轮询只查 1 趟轻量 vehicleStatus()（44B），避免每 30 秒用 12 趟 listKeys 把 BLE 堵死 2~3 秒。
-            await runQueries(box, epoch: epoch, includeKeyList: first)
+            let isManual = lock.withLock { () -> Bool in
+                let requested = manualQueryRequested
+                manualQueryRequested = false
+                return requested
+            }
+            // 自动建链只发 1 趟轻量 vehicleStatus()（避免与 KeyControlModel.autoCheck 重复跑两遍 12 趟 listKeys 触发车机 WAIT 限流）；
+            // 后续周期仅在未收到近期车速推送且未收到近期 VCSEC 唤醒广播时才查 vehicleStatus()，行驶中零抢占 BLE。
+            if first || isManual || shouldRunPeriodicStatusPoll() {
+                await runQueries(box, epoch: epoch, includeKeyList: isManual)
+            }
             if first {
                 first = false
                 // 취소된(끝난 연결의) 조회가 새 연결의 문을 열면 안 된다.
@@ -634,6 +656,18 @@ final class MonitorEngine: @unchecked Sendable {
             }
             if Task.isCancelled { return }
             await queryNow.wait(seconds: TimeInterval(pollSeconds))
+        }
+    }
+
+    private func shouldRunPeriodicStatusPoll(now: Date = Date()) -> Bool {
+        lock.withLock {
+            guard live.heardOnThisLink, live.items[.sleep]?.value == "AWAKE" else { return true }
+            if now.timeIntervalSince(lastPushAt) < 5.0 { return false }
+            if let lastStatus = live.lastStatusAt,
+               now.timeIntervalSince(lastStatus) < TimeInterval(max(pollSeconds, 45)) {
+                return false
+            }
+            return true
         }
     }
 

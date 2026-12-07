@@ -5,9 +5,9 @@ import com.tesla.generated.carserver.common.PreconditionSchedule
 import com.tesla.generated.carserver.server.Response
 import com.tesla.generated.carserver.vehicle.VehicleData
 import dev.mirolab.teslable.application.dispatcher.SessionEvent
+import dev.mirolab.teslable.application.infotainment.ResolvedVehiclePush
 import dev.mirolab.teslable.application.vcsec.VcsecBroadcasts
 import dev.mirolab.teslable.application.vehicle.VehicleSession
-import dev.mirolab.teslable.protocol.decodeOrNull
 import dev.mirolab.teslable.model.CabinOverheatProtectionTemperature
 import dev.mirolab.teslable.model.ChargingPolicy
 import dev.mirolab.teslable.model.ClimateKeeperMode
@@ -30,12 +30,16 @@ import dev.mirolab.teslable.model.WhitelistSummary
 import dev.mirolab.teslable.port.ConnectScanObservation
 import dev.mirolab.teslable.port.Transport
 import dev.mirolab.teslable.port.TransportState
+import dev.mirolab.teslable.protocol.decodeOrNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,7 +51,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.concurrent.Volatile
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /** [Vehicle] 구현: [VehicleSession] + 상태 흐름. [scope]는 연결 하나의 수명이며 [disconnect]가 취소하고 [onDisconnected]로 알린다. */
 @Suppress("LongParameterList", "TooManyFunctions") // 조각들은 TeslaBle.connect만 만들고, 메서드는 Vehicle 공개 API와 1:1
@@ -72,6 +81,30 @@ internal class DefaultVehicle(
     override val sessions: StateFlow<Map<VehicleDomain, SessionStatus>> = states.asStateFlow()
 
     private val closed = MutableStateFlow(false)
+    private val resolvedPushes =
+        MutableSharedFlow<VehicleData>(
+            replay = 0,
+            extraBufferCapacity = RESOLVED_PUSH_BUFFER,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        )
+
+    @Volatile
+    private var pushPipelineJob: Job? = null
+
+    @Volatile
+    private var lastErrorAckMark: TimeMark? = null
+
+    @Volatile
+    private var errorAckCount = 0
+
+    @Volatile
+    private var ackInFlight = false
+
+    @Volatile
+    private var acceptedDriveRateMs: Int? = null
+
+    override val needsDriveSubscriptionUpgrade: Boolean
+        get() = session.piiCodec.shouldUpgradeForPiiKey()
 
     /** 연결이 끝났는지: 링크가 끊겼거나(`Disconnected`, 이유와 상관없이) [disconnect]가 불렸다. 둘 다 한 번 서면 되돌아가지 않는다. */
     private val ended: Flow<Boolean> = combine(connection, closed) { state, isClosed -> isClosed || state is TransportState.Disconnected }
@@ -88,20 +121,40 @@ internal class DefaultVehicle(
             frames.cancel()
         }.buffer(Channel.RENDEZVOUS)
 
-    @OptIn(InternalTeslableApi::class)
     override val drivePushEvents: Flow<VehicleData> =
         channelFlow {
+            ensurePushPipeline()
             val frames =
                 launch(start = CoroutineStart.UNDISPATCHED) {
-                    session.infotainmentPushes.collect { msg ->
-                        val raw = msg.protobuf_message_as_bytes?.toByteArray() ?: return@collect
-                        val resp = Response.ADAPTER.decodeOrNull(raw) ?: return@collect
-                        resp.vehicleData?.let { send(it) }
-                    }
+                    resolvedPushes.collect { send(it) }
                 }
             ended.first { it }
             frames.cancel()
         }.conflate()
+
+    @OptIn(InternalTeslableApi::class)
+    private fun ensurePushPipeline() {
+        if (pushPipelineJob != null || closed.value) return
+        pushPipelineJob =
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                val collector =
+                    launch(start = CoroutineStart.UNDISPATCHED) {
+                        session.infotainmentPushes.collect { msg ->
+                            val raw = msg.protobuf_message_as_bytes?.toByteArray() ?: return@collect
+                            val resp = Response.ADAPTER.decodeOrNull(raw) ?: return@collect
+                            val resolved =
+                                session.piiCodec.processResponse(resp, session.infotainmentVehiclePublicKey())
+                                    ?: return@collect
+                            resolvedPushes.tryEmit(resolved.data)
+                            if (resolved.failedFieldNumbers.isNotEmpty()) {
+                                maybeScheduleDecryptionErrorAck(resolved)
+                            }
+                        }
+                    }
+                ended.first { it }
+                collector.cancel()
+            }
+    }
 
     private fun resetSessions() {
         states.value = VehicleDomain.ALL.associateWith { SessionStatus.None }
@@ -198,30 +251,121 @@ internal class DefaultVehicle(
         durationSeconds: Int,
         maxUpdateRateMs: Int,
         timeout: Duration?,
-    ): VehicleResult<String> =
-        when (
-            val result =
-                session.infotainment
-                    .subscribeDriveState(
-                        durationSeconds = durationSeconds,
-                        maxUpdateRateMs = maxUpdateRateMs,
-                        timeout = timeout ?: config.commandTimeout,
-                    ).reconciling(VehicleDomain.INFOTAINMENT)
-        ) {
-            is VehicleResult.Success -> {
-                val r = result.value
-                val parts = buildList {
-                    r.actionStatus?.result?.let { add("status=$it") }
-                    r.actionStatus?.result_reason?.plain_text?.takeIf { it.isNotEmpty() }?.let { add("reason=$it") }
-                    if (r.vehicleDataSubscriptionResponse != null) add("subResp=ok")
-                    if (r.vehicleData != null) add("hasVehicleData=true")
+    ): VehicleResult<String> {
+        ensurePushPipeline()
+        val formats = session.piiCodec.candidateFormats()
+        var lastResult: VehicleResult<Response>? = null
+        for ((index, format) in formats.withIndex()) {
+            session.piiCodec.noteFormatAttempted(format)
+            val result = sendDriveSubscriptionWithRateFallback(durationSeconds, maxUpdateRateMs, format, timeout)
+            lastResult = result
+            when (result) {
+                is VehicleResult.Success -> {
+                    return VehicleResult.Success(handleAcceptedSubscription(format, result.value))
                 }
-                VehicleResult.Success(if (parts.isEmpty()) "OK" else parts.joinToString(" "))
-            }
 
-            is VehicleResult.Failure -> result
-            is VehicleResult.Uncertain -> result
+                is VehicleResult.Failure -> {
+                    if (result.error is VehicleError.InfotainmentRejected && index < formats.lastIndex) continue
+                    return result
+                }
+
+                is VehicleResult.Uncertain -> {
+                    return result
+                }
+            }
         }
+        return when (val final = lastResult) {
+            is VehicleResult.Failure -> final
+            is VehicleResult.Uncertain -> final
+            else -> VehicleResult.Success("OK")
+        }
+    }
+
+    override suspend fun cancelDriveSubscription(timeout: Duration?): VehicleResult<Unit> =
+        session.infotainment.cancelDriveSubscription(timeout ?: config.commandTimeout).reconciling(VehicleDomain.INFOTAINMENT)
+
+    private suspend fun sendDriveSubscriptionWithRateFallback(
+        durationSeconds: Int,
+        maxUpdateRateMs: Int,
+        format: dev.mirolab.teslable.application.infotainment.PiiKeyFormat,
+        timeout: Duration?,
+    ): VehicleResult<Response> {
+        val preferredRate = acceptedDriveRateMs?.coerceAtLeast(maxUpdateRateMs) ?: maxUpdateRateMs
+        val first = sendDriveSubscription(durationSeconds, preferredRate, format, timeout)
+        if (first is VehicleResult.Success) {
+            acceptedDriveRateMs = preferredRate
+            return first
+        }
+        if (first is VehicleResult.Failure &&
+            first.error is VehicleError.InfotainmentRejected &&
+            preferredRate < SAFE_FALLBACK_RATE_MS
+        ) {
+            val fallback = sendDriveSubscription(durationSeconds, SAFE_FALLBACK_RATE_MS, format, timeout)
+            if (fallback is VehicleResult.Success) {
+                acceptedDriveRateMs = SAFE_FALLBACK_RATE_MS
+            }
+            return fallback
+        }
+        return first
+    }
+
+    private suspend fun sendDriveSubscription(
+        durationSeconds: Int,
+        maxUpdateRateMs: Int,
+        format: dev.mirolab.teslable.application.infotainment.PiiKeyFormat,
+        timeout: Duration?,
+    ): VehicleResult<Response> =
+        session.infotainment
+            .subscribeDriveState(
+                durationSeconds = durationSeconds,
+                maxUpdateRateMs = maxUpdateRateMs,
+                subscriberPublicKey = session.piiCodec.encodeSubscriberPublicKey(format),
+                includeDashboardStates = false,
+                timeout = timeout ?: config.commandTimeout,
+            ).reconciling(VehicleDomain.INFOTAINMENT)
+
+    private suspend fun handleAcceptedSubscription(
+        format: dev.mirolab.teslable.application.infotainment.PiiKeyFormat,
+        response: Response,
+    ): String {
+        val resolved = session.piiCodec.processResponse(response, session.infotainmentVehiclePublicKey())
+        session.piiCodec.noteFormatAccepted(format)
+        resolved?.let { resolvedPushes.tryEmit(it.data) }
+        return buildList {
+            add("piiFmt=$format")
+            response.actionStatus?.result?.let { add("status=$it") }
+            response.actionStatus
+                ?.result_reason
+                ?.plain_text
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { add("reasonLen=${it.length}") }
+            if (response.vehicleDataSubscriptionResponse != null) add("subResp=ok")
+            if (response.vehicleData != null) add("hasVehicleData=true")
+        }.joinToString(" ")
+    }
+
+    private fun maybeScheduleDecryptionErrorAck(resolved: ResolvedVehiclePush) {
+        if (closed.value || ackInFlight || errorAckCount >= MAX_ERROR_ACKS_PER_CONNECTION) return
+        val prev = lastErrorAckMark
+        if (prev != null && prev.elapsedNow() < ERROR_ACK_MIN_INTERVAL) return
+
+        lastErrorAckMark = TimeSource.Monotonic.markNow()
+        errorAckCount++
+        ackInFlight = true
+        scope.launch {
+            try {
+                session.infotainment.ackVehicleData(
+                    driveTimestamp = resolved.data.drive_state?.timestamp,
+                    decryptionErrorFields = resolved.failedFieldNumbers,
+                    timeout = ACK_TIMEOUT_MS.milliseconds,
+                )
+            } catch (_: Throwable) {
+                // ACK 전송 실패는 스트림 소비에 영향을 주지 않는다
+            } finally {
+                ackInFlight = false
+            }
+        }
+    }
 
     override suspend fun keySummary(timeout: Duration?): VehicleResult<WhitelistSummary> =
         session.info.keySummary(timeout ?: config.commandTimeout)
@@ -559,4 +703,12 @@ internal class DefaultVehicle(
 
     override suspend fun cancelSoftwareUpdate(timeout: Duration?): VehicleResult<Unit> =
         session.infotainment.cancelSoftwareUpdate(timeout ?: config.commandTimeout).reconciling(VehicleDomain.INFOTAINMENT)
+
+    private companion object {
+        private const val RESOLVED_PUSH_BUFFER = 32
+        private const val SAFE_FALLBACK_RATE_MS = 50
+        private const val ACK_TIMEOUT_MS = 1_500
+        private const val MAX_ERROR_ACKS_PER_CONNECTION = 2
+        private val ERROR_ACK_MIN_INTERVAL = 15.seconds
+    }
 }

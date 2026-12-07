@@ -55,6 +55,7 @@ import okio.ByteString.Companion.toByteString
 import kotlin.concurrent.Volatile
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 private const val ADDRESS_LENGTH = 16
@@ -73,7 +74,7 @@ private const val TAG = "Dispatcher"
  * [VehicleError.RequiresKey].
  */
 @OptIn(InternalTeslableApi::class)
-@Suppress("TooManyFunctions") // dispatcher.go의 메서드와 1:1 대응
+@Suppress("TooManyFunctions", "LargeClass") // dispatcher.go의 메서드와 1:1 대응
 public class Dispatcher
     @Suppress("LongParameterList") // Go New(conn, privateKey) + 주입 포트(crypto/random/scope/timeSource/logger)
     constructor(
@@ -93,6 +94,13 @@ public class Dispatcher
 
         /** 형제 계층(`VehicleSession`)이 같은 로거로 남기도록 노출한다. */
         internal val log: TeslaLogger get() = logger
+
+        /** 형제 계층(`VehicleSession`)이 구독 PII 키 협상에 로컬 키와 암호 연산을 재사용하도록 노출한다. */
+        internal val localKey: EcdhPrivateKey? get() = privateKey
+        internal val cryptoPrimitives: CryptoPrimitives get() = crypto
+
+        /** 도메인 세션에 설정된 차량 공개키. 세션이 없으면 null. */
+        internal suspend fun vehiclePublicKey(domain: Domain): PublicKeyBytes? = sessions[domain]?.vehiclePublicKey()
 
         /** Go `RetryInterval()`: 전송 계층의 재전송 간격. */
         public val retryInterval: Duration get() = transport.retryInterval
@@ -156,6 +164,8 @@ public class Dispatcher
 
         // 수신 코루틴(process)에서만 읽고 쓴다 — 수신 코루틴은 한 번에 하나뿐이다(start는 이전 job이 끝난 뒤 구독한다)
         private var droppedBroadcasts = 0
+        private var pushOkCount = 0L
+        private var lastPushOkMark: TimeMark? = null
 
         /** 같은 연결의 형제 계층이 링크 끊김을 본다. */
         internal val transportState: StateFlow<TransportState> get() = transport.state
@@ -677,11 +687,7 @@ public class Dispatcher
             val id = message.request_uuid.hex()
             val handler = lookup(key)
             if (handler == null) {
-                if (key.domain == Domain.DOMAIN_INFOTAINMENT && ownerOf(key.address) == AddressOwner.SELF) {
-                    if (handleInfotainmentPush(key, message, bytes)) return
-                }
-                logger.log(LogLevel.WARN, TAG) { "[$id] Dropping message without registered handler $key" }
-                observeNoHandler(key, message, bytes)
+                handleMissingHandler(id, key, message, bytes)
                 return
             }
             // 차량은 desync가 의심되면 오류 응답에 세션정보를 동봉한다. 반영한 뒤에도 응답은 핸들러로 전달한다.
@@ -708,6 +714,19 @@ public class Dispatcher
             }
         }
 
+        private suspend fun handleMissingHandler(
+            id: String,
+            key: PendingKey,
+            message: RoutableMessage,
+            bytes: ByteArray,
+        ) {
+            if (key.domain == Domain.DOMAIN_INFOTAINMENT && ownerOf(key.address) == AddressOwner.SELF) {
+                if (handleInfotainmentPush(key, message, bytes)) return
+            }
+            logger.log(LogLevel.WARN, TAG) { "[$id] Dropping message without registered handler $key" }
+            observeNoHandler(key, message, bytes)
+        }
+
         /** Experimental: decrypt unsolicited Infotainment push frames using the original subscription request's requestHash. */
         private suspend fun handleInfotainmentPush(
             key: PendingKey,
@@ -716,29 +735,63 @@ public class Dispatcher
         ): Boolean {
             if (infotainmentPushFlow.subscriptionCount.value == 0) return false
             message.signature_data?.AES_GCM_Response_data ?: return false
-            val reqHash =
-                pendingMutex.withLock {
-                    recentRequestHashes.remove(key)?.also { recentRequestHashes[key] = it }?.copyOf()
-                } ?: return false
             val session = sessions[Domain.DOMAIN_INFOTAINMENT]
-            when (val decrypted = session?.decrypt(message, reqHash)) {
-                is SignerResult.Ok -> {
-                    val plain = decrypted.value.message
-                    val plainSize = plain.protobuf_message_as_bytes?.size ?: 0
-                    observe { "[push:infotainment] ${bytes.size}B gcm-ok plain=${plainSize}B" }
-                    infotainmentPushFlow.tryEmit(plain)
-                    return true
+            if (session == null) {
+                observe { "[push:infotainment] ${bytes.size}B no-session" }
+                return false
+            }
+            val candidateHashes =
+                pendingMutex.withLock {
+                    val exact = recentRequestHashes.remove(key)?.also { recentRequestHashes[key] = it }?.copyOf()
+                    if (exact != null) {
+                        listOf(exact)
+                    } else {
+                        recentRequestHashes.values
+                            .toList()
+                            .asReversed()
+                            .take(FALLBACK_HASH_CANDIDATES)
+                            .map { it.copyOf() } + listOf(ByteArray(0))
+                    }
                 }
+            var lastFault: SignerResult.Fault? = null
+            for (reqHash in candidateHashes) {
+                when (val decrypted = session.decrypt(message, reqHash)) {
+                    is SignerResult.Ok -> {
+                        val plain = decrypted.value.message
+                        val plainSize = plain.protobuf_message_as_bytes?.size ?: 0
+                        observeSampledPushOk(bytes.size, plainSize)
+                        infotainmentPushFlow.tryEmit(plain)
+                        return true
+                    }
 
-                is SignerResult.Fault -> {
-                    observe { "[push:infotainment] ${bytes.size}B gcm-fault=${decrypted.fault} detail=${decrypted.detail}" }
-                }
+                    is SignerResult.Fault -> {
+                        lastFault = decrypted
+                    }
 
-                null -> {
-                    observe { "[push:infotainment] ${bytes.size}B no-session" }
+                    null -> {
+                        observe { "[push:infotainment] ${bytes.size}B no-session" }
+                        return false
+                    }
                 }
             }
+            lastFault?.let { fault ->
+                observe { "[push:infotainment] ${bytes.size}B gcm-fault=${fault.fault} detail=${fault.detail}" }
+            }
             return false
+        }
+
+        private fun observeSampledPushOk(
+            wireSize: Int,
+            plainSize: Int,
+        ) {
+            pushOkCount++
+            val count = pushOkCount
+            val prev = lastPushOkMark
+            val afterLongGap = prev != null && prev.elapsedNow() >= PUSH_GAP_LOG_THRESHOLD
+            lastPushOkMark = timeSource.markNow()
+            if (count <= PUSH_INITIAL_LOG_COUNT || count % PUSH_SAMPLE_LOG_EVERY == 0L || afterLongGap) {
+                observe { "[push:infotainment] ${wireSize}B gcm-ok plain=${plainSize}B seq=$count" }
+            }
         }
 
         /** [plainBroadcasts]로 사본을 넘긴다. 기다리지 않는다 — 버퍼가 차서 실패하면 세고, 첫 drop과 100번째마다 WARN. */
@@ -962,6 +1015,10 @@ public class Dispatcher
         public companion object {
             private const val EVENT_BUFFER = 16
             private const val RECENT_HASH_LIMIT = 64
+            private const val FALLBACK_HASH_CANDIDATES = 4
+            private const val PUSH_INITIAL_LOG_COUNT = 5L
+            private const val PUSH_SAMPLE_LOG_EVERY = 50L
+            private val PUSH_GAP_LOG_THRESHOLD = 2.seconds
 
             /** [plainBroadcasts] 버퍼(BLE inbox와 같은 64). */
             private const val BROADCAST_BUFFER = 64

@@ -11,11 +11,13 @@ import dev.mirolab.teslable.application.dispatcher.SessionEvent
 import dev.mirolab.teslable.application.dispatcher.retryWhileRetriable
 import dev.mirolab.teslable.application.dispatcher.withAttemptTimeout
 import dev.mirolab.teslable.application.infotainment.InfotainmentCommands
+import dev.mirolab.teslable.application.infotainment.PiiSubscriptionCodec
 import dev.mirolab.teslable.application.pairing.Pairing
 import dev.mirolab.teslable.application.vcsec.KeyManagement
 import dev.mirolab.teslable.application.vcsec.VcsecCommands
 import dev.mirolab.teslable.application.vcsec.VcsecControl
 import dev.mirolab.teslable.application.vcsec.VehicleInfoQueries
+import dev.mirolab.teslable.model.PublicKeyBytes
 import dev.mirolab.teslable.model.VehicleResult
 import dev.mirolab.teslable.port.LogLevel
 import kotlinx.coroutines.CancellationException
@@ -79,6 +81,13 @@ public class VehicleSession(
 
     /** Go `executeCarServerAction` 계층. */
     public val infotainment: InfotainmentCommands = InfotainmentCommands(send)
+
+    /** Experimental: PII 키 협상 및 `VehicleData.encrypted_data` 복호화 코덱(연결당 하나). */
+    public val piiCodec: PiiSubscriptionCodec =
+        PiiSubscriptionCodec(dispatcher.localKey, dispatcher.cryptoPrimitives, dispatcher.log)
+
+    /** 현재 Infotainment 세션의 차량 공개키(정적 ECDH 후보 유도에 사용). */
+    public suspend fun infotainmentVehiclePublicKey(): PublicKeyBytes? = dispatcher.vehiclePublicKey(Domain.DOMAIN_INFOTAINMENT)
 
     /** 전송 계층의 재전송 간격. */
     public val retryInterval: Duration get() = dispatcher.retryInterval

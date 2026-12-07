@@ -65,6 +65,8 @@ private class ObserveLogger(
             val text = message()
             sink.write(LogLine.observe(sink.stamp(), text))
             delegate.log(level, tag) { text }
+        } else if (tag == BLE_TAG && level == LogLevel.DEBUG) {
+            return
         } else {
             delegate.log(level, tag, message)
         }
@@ -72,6 +74,7 @@ private class ObserveLogger(
 
     private companion object {
         const val OBSERVE_TAG = "observe"
+        const val BLE_TAG = "ble"
     }
 }
 
@@ -102,6 +105,8 @@ class MonitorEngine(
 
     @Volatile private var key: VehicleKey? = null
     val keyStatus = MutableStateFlow(KeyStatus())
+
+    @Volatile private var lastPushAtMs: Long = 0L
 
     private val queryNow = Channel<Unit>(Channel.CONFLATED)
     private var connectionJob: Job? = null
@@ -176,6 +181,10 @@ class MonitorEngine(
 
     fun queryNow() {
         queryNow.trySend(Unit)
+    }
+
+    fun notePushActivity(nowMs: Long = System.currentTimeMillis()) {
+        lastPushAtMs = nowMs
     }
 
     /** Mark 버튼. 메모가 비어 있으면 무시한다. */
@@ -291,6 +300,7 @@ class MonitorEngine(
     private fun startConnectionJobs(vehicle: Vehicle) {
         connectionJob?.cancel()
         queryNow.tryReceive()
+        lastPushAtMs = 0L
         connectionJob =
             scope.launch {
                 launch { collectEvents(vehicle) }
@@ -308,23 +318,41 @@ class MonitorEngine(
     private suspend fun collectEvents(vehicle: Vehicle) {
         vehicle.events.collect { event ->
             log.write(LogLine.event(log.stamp(), event)) // raw는 여기서 한 번만 읽고 VIN을 가려 쓴다
+            if (event is dev.mirolab.teslable.model.VehicleEvent.Status) {
+                val broadcastSleep = event.status.sleepStatus.name
+                if (broadcastSleep == "AWAKE" || broadcastSleep == "ASLEEP") {
+                    sleepStatus.value = broadcastSleep
+                }
+            }
             live.update { LiveReducer.reduce(it, event, Instant.now()) }
         }
     }
 
     private suspend fun pollLoop(vehicle: Vehicle) {
         var first = true
+        var manualRequested = false
         while (true) {
-            if (first) {
-                first = false
+            if (manualRequested) {
+                manualRequested = false
                 runQueries(vehicle)
-            } else {
-                // 后续周期轮询只查 1 趟轻量 vehicleStatus()（44B），避免每 30 秒用 listKeys 把 BLE 堵死 2~3 秒。
+            } else if (first || shouldRunPeriodicStatusPoll()) {
+                first = false
                 runLightStatusQuery(vehicle)
             }
             val manual = withTimeoutOrNull(mutablePollSeconds.value.seconds) { queryNow.receive() }
-            if (manual != null) first = true
+            if (manual != null) manualRequested = true
         }
+    }
+
+    private fun shouldRunPeriodicStatusPoll(nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (sleepStatus.value != "AWAKE") return true
+        if (nowMs - lastPushAtMs < 5_000L) return false
+        val lastBroadcast = live.value.lastStatusAt
+        if (lastBroadcast != null) {
+            val windowMs = mutablePollSeconds.value.coerceAtLeast(45) * 1_000L
+            if (nowMs - lastBroadcast.toEpochMilli() < windowMs) return false
+        }
+        return true
     }
 
     private suspend fun runLightStatusQuery(vehicle: Vehicle) {

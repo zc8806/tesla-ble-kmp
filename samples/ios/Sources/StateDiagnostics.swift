@@ -289,6 +289,12 @@ struct StateInputs: Sendable, Equatable {
     var busy: Bool
 }
 
+enum AuxPollOutcome: Equatable, Sendable {
+    case skipped
+    case succeeded
+    case failed
+}
+
 enum StateDiagnostics {
     static let absent = "—"
     static var unitUnknown: String { L("단위 미확인") }
@@ -335,6 +341,51 @@ enum StateDiagnostics {
             named("odometer_in_hundredths_of_a_mile", text(v.odometer), v.odometer != nil),
             named("timestamp", v.timestamp.map { String($0) } ?? absent, v.timestamp != nil),
         ]
+    }
+
+    /// 合并 `VehicleDataSubscription` 增量 `DriveState` 帧并处理 Tesla 固件静止时清空速度字段（`nil`）的特性：
+    /// - 行驶中若增量帧只更新了 `power` 等字段而省略速度，则在 5 秒有效期内保留上一帧车速，绝不闪跳 `0`；
+    /// - 挂 P 档，或低速（`<= 2.5 mph` ≈ `4.0 km/h`）刹停至静止时车机发来 `speed = nil`，归一为明确 `0`，确保仪表盘与测速页立刻归零就绪。
+    static func mergePushedDrive(
+        previous: DriveValues?,
+        previousAt: Date?,
+        incoming: DriveValues,
+        vcsecGear: String? = nil,
+        now: Date = Date()
+    ) -> DriveValues {
+        let shift = incoming.shift ?? previous?.shift
+        let power = incoming.power ?? previous?.power
+        let odometer = incoming.odometer ?? previous?.odometer
+        let timestamp = incoming.timestamp ?? previous?.timestamp
+
+        let speedFloat: Float?
+        let speed: Int?
+        if incoming.speedFloat != nil || incoming.speed != nil {
+            speedFloat = incoming.speedFloat ?? incoming.speed.map { Float($0) }
+            speed = incoming.speed ?? incoming.speedFloat.map { Int($0.rounded()) }
+        } else {
+            let isParked = shift == "P" || vcsecGear == "PARK"
+            let prevMph = previous?.speedFloat.map(Double.init) ?? previous?.speed.map(Double.init)
+            let prevFresh = previousAt.map { now.timeIntervalSince($0) < 5.0 } ?? false
+            if isParked {
+                speedFloat = 0
+                speed = 0
+            } else if let prevMph, prevMph > 2.5, prevFresh {
+                speedFloat = previous?.speedFloat
+                speed = previous?.speed
+            } else {
+                speedFloat = 0
+                speed = 0
+            }
+        }
+        return DriveValues(
+            speed: speed,
+            speedFloat: speedFloat,
+            shift: shift,
+            power: power,
+            odometer: odometer,
+            timestamp: timestamp
+        )
     }
 
     /// 곡 제목(`now_playing_title`)과 아티스트(`now_playing_artist`)는 화면에만 나온다. 로그로는 `StateLogEntry` 를 거치지 않고는 나갈 길이 없다.
@@ -430,6 +481,11 @@ final class StateDiagnosticsModel: ObservableObject {
     private var ownOperations = 0
     /// 当前连接的 Infotainment 会话是否已确认就绪（连接切换或收到 `noSession` 时重置）。
     private var infotainmentSessionReady = false
+    /// 当前连接上最近一次合并后的增量 `DriveValues` 与时间戳（用于增量帧补全与加减速检测）。
+    private var lastPushedDriveValues: DriveValues?
+    private var lastPushedDriveAt: Date?
+    private var lastObservedSpeedMph: Double?
+    private var lastSpeedChangeAt: Date = .distantPast
 
     /// 辅助低频轮询短超时（1.5 秒）。
     static let auxiliaryTimeoutMs: Int64 = 1500
@@ -467,6 +523,10 @@ final class StateDiagnosticsModel: ObservableObject {
         lastCharge = nil
         notice = nil
         infotainmentSessionReady = false
+        lastPushedDriveValues = nil
+        lastPushedDriveAt = nil
+        lastObservedSpeedMph = nil
+        lastSpeedChangeAt = .distantPast
     }
 
     func enrollmentChanged(_ enrolled: Bool) {
@@ -536,7 +596,49 @@ final class StateDiagnosticsModel: ObservableObject {
         infotainmentSessionReady = true
     }
 
-    /// 应用 `VehicleDataSubscription` 主动推送的 `DriveState` 帧，直接更新 `lastDrive`（供仪表盘与加速测速页实时消费）。
+    /// 车速是否正在加减速变化（窗口期内辅助轮询 100% 让出 BLE 带宽，保证车速零阻塞）。
+    func isSpeedActivelyChanging(now: Date = Date(), quietWindow: TimeInterval = 2.5) -> Bool {
+        now.timeIntervalSince(lastSpeedChangeAt) < quietWindow
+    }
+
+    /// 应用 `VehicleDataSubscription` 主动推送的 `DriveState` 增量值，自动补全缺省字段并更新加减速活跃窗口。
+    func applyPushedDrive(
+        values incoming: DriveValues,
+        vcsecGear: String? = nil,
+        intervalMs: Int,
+        now: Date = Date()
+    ) {
+        guard inputs.connected else { return }
+        infotainmentSessionReady = true
+        let merged = StateDiagnostics.mergePushedDrive(
+            previous: lastPushedDriveValues,
+            previousAt: lastPushedDriveAt,
+            incoming: incoming,
+            vcsecGear: vcsecGear,
+            now: now
+        )
+        if let mph = merged.speedFloat.map(Double.init) ?? merged.speed.map(Double.init) {
+            if let prev = lastObservedSpeedMph {
+                if abs(mph - prev) >= 0.4 {
+                    lastSpeedChangeAt = now
+                    lastObservedSpeedMph = mph
+                }
+            } else {
+                lastObservedSpeedMph = mph
+            }
+        }
+        lastPushedDriveValues = merged
+        lastPushedDriveAt = now
+        lastDrive = StateReading(
+            category: .drive,
+            outcome: .success,
+            at: now,
+            durationMs: max(0, intervalMs),
+            fields: StateDiagnostics.fields(drive: merged)
+        )
+    }
+
+    /// 应用 `VehicleDataSubscription` 主动推送的 `DriveState` 字段列表（供测试及直接注入使用）。
     func applyPushedDrive(fields: [StateField], intervalMs: Int) {
         guard inputs.connected else { return }
         infotainmentSessionReady = true
@@ -546,28 +648,49 @@ final class StateDiagnosticsModel: ObservableObject {
         )
     }
 
+    /// 应用 `VehicleDataSubscription` 合并推送的仪表盘辅助状态（如 `.climate` / `.charge` / `.media` 等），免去 `getState` 轮询抢占通道。
+    func applyPushedAuxiliary(_ category: DiagnosticCategory, fields: [StateField]) {
+        guard inputs.connected else { return }
+        infotainmentSessionReady = true
+        let reading = StateReading(
+            category: category, outcome: .success, at: Date(), durationMs: 0, fields: fields
+        )
+        switch category {
+        case .climate: lastClimate = reading
+        case .charge: lastCharge = reading
+        case .media: lastMedia = reading
+        case .mediaDetail: lastMediaDetail = reading
+        case .tirePressure: lastTirePressure = reading
+        default: break
+        }
+    }
+
     /// 仪表盘低频辅助轮询（`.climate` / `.media` / `.mediaDetail` / `.tirePressure` / `.charge`）。
-    /// 只在 Infotainment 会话已就绪且没有手动查询/钥匙替换时发一次，不改 Query 页 `reading` 也不写日志，不拖慢车速。
-    func pollAuxiliary(_ category: DiagnosticCategory) async {
-        guard category == .climate || category == .media || category == .mediaDetail || category == .tirePressure || category == .charge else { return }
+    /// 只在 Infotainment 会话已就绪且没有手动查询/钥匙替换时发一次，不改 Query 页 `reading` 也不写日志；
+    /// 返回 `.failed` 时调用方立即执行长退避，杜绝超时请求在车机侧排队阻塞车速推送。
+    @discardableResult
+    func pollAuxiliary(_ category: DiagnosticCategory) async -> AuxPollOutcome {
+        guard category == .climate || category == .media || category == .mediaDetail || category == .tirePressure || category == .charge else {
+            return .skipped
+        }
         guard infotainmentSessionReady, running == nil, !gate.isReplaceWanted,
               StateDiagnostics.buttonsEnabled(inputs), !otherOperationRunning(),
-              gate.activeOperations == ownOperations, gate.beginOperation() else { return }
+              gate.activeOperations == ownOperations, gate.beginOperation() else { return .skipped }
         ownOperations += 1
         defer {
             ownOperations -= 1
             gate.endOperation()
         }
-        guard let link = backend.open() else { return }
+        guard let link = backend.open() else { return .skipped }
         let started = generation
         let startedAt = Date()
         let fetch = await link.getState(category, timeoutMs: Self.auxiliaryTimeoutMs)
-        guard started == generation else { return }
+        guard started == generation else { return .skipped }
         if case .failure(.noSession) = fetch {
             infotainmentSessionReady = false
-            return
+            return .failed
         }
-        guard case .success(let fields) = fetch else { return }
+        guard case .success(let fields) = fetch else { return .failed }
         let reading = StateReading(
             category: category, outcome: .success, at: Date(),
             durationMs: max(0, Int((Date().timeIntervalSince(startedAt) * 1000).rounded())), fields: fields
@@ -580,6 +703,7 @@ final class StateDiagnosticsModel: ObservableObject {
         case .charge: lastCharge = reading
         default: break
         }
+        return .succeeded
     }
 
     private func execute(

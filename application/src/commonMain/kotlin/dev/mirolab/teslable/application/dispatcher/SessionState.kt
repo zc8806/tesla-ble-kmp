@@ -325,6 +325,9 @@ public class SessionState internal constructor(
     /** Go `export`: 캐시용 `SessionInfo` 바이트. 세션이 없으면 null. */
     public suspend fun export(): ByteArray? = mutex.withLock { signer?.exportSessionInfo() }
 
+    /** 현재 세션에 설정된 차량 공개키. 세션이 없으면 null. */
+    internal suspend fun vehiclePublicKey(): PublicKeyBytes? = mutex.withLock { signer?.vehiclePublicKey }
+
     /**
      * Go `LoadCache`: 캐시된 세션정보로 [Signer]를 만들고 즉시 준비 상태로 둔다. [age]는 캐시 저장 후 경과(음수면 0으로 본다).
      * 기존 Signer가 있으면 닫고 교체한다. 디코딩 실패는 `DECODING` fault(예외 없음).

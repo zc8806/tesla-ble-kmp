@@ -6,6 +6,20 @@
 // - Show declarations: true
 
 // Library unique name: <tesla-ble-kmp:application>
+final enum class dev.mirolab.teslable.application.infotainment/PiiKeyFormat : kotlin/Enum<dev.mirolab.teslable.application.infotainment/PiiKeyFormat> { // dev.mirolab.teslable.application.infotainment/PiiKeyFormat|null[0]
+    enum entry BASE64_RAW // dev.mirolab.teslable.application.infotainment/PiiKeyFormat.BASE64_RAW|null[0]
+    enum entry BASE64_SPKI // dev.mirolab.teslable.application.infotainment/PiiKeyFormat.BASE64_SPKI|null[0]
+    enum entry HEX_RAW // dev.mirolab.teslable.application.infotainment/PiiKeyFormat.HEX_RAW|null[0]
+    enum entry NONE // dev.mirolab.teslable.application.infotainment/PiiKeyFormat.NONE|null[0]
+    enum entry PEM_SPKI // dev.mirolab.teslable.application.infotainment/PiiKeyFormat.PEM_SPKI|null[0]
+
+    final val entries // dev.mirolab.teslable.application.infotainment/PiiKeyFormat.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<dev.mirolab.teslable.application.infotainment/PiiKeyFormat> // dev.mirolab.teslable.application.infotainment/PiiKeyFormat.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): dev.mirolab.teslable.application.infotainment/PiiKeyFormat // dev.mirolab.teslable.application.infotainment/PiiKeyFormat.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<dev.mirolab.teslable.application.infotainment/PiiKeyFormat> // dev.mirolab.teslable.application.infotainment/PiiKeyFormat.values|values#static(){}[0]
+}
+
 sealed interface dev.mirolab.teslable.application.dispatcher/SessionEvent { // dev.mirolab.teslable.application.dispatcher/SessionEvent|null[0]
     final class StaleCache : dev.mirolab.teslable.application.dispatcher/SessionEvent { // dev.mirolab.teslable.application.dispatcher/SessionEvent.StaleCache|null[0]
         constructor <init>(com.tesla.generated.universalmessage/Domain) // dev.mirolab.teslable.application.dispatcher/SessionEvent.StaleCache.<init>|<init>(com.tesla.generated.universalmessage.Domain){}[0]
@@ -46,6 +60,8 @@ final class dev.mirolab.teslable.application.cache/SessionCacheSync { // dev.mir
 final class dev.mirolab.teslable.application.dispatcher/Dispatcher { // dev.mirolab.teslable.application.dispatcher/Dispatcher|null[0]
     constructor <init>(dev.mirolab.teslable.port/Transport, dev.mirolab.teslable.port/EcdhPrivateKey?, dev.mirolab.teslable.port/CryptoPrimitives, dev.mirolab.teslable.port/RandomSource, kotlinx.coroutines/CoroutineScope, kotlin.time/TimeSource = ..., dev.mirolab.teslable.port/TeslaLogger = ...) // dev.mirolab.teslable.application.dispatcher/Dispatcher.<init>|<init>(dev.mirolab.teslable.port.Transport;dev.mirolab.teslable.port.EcdhPrivateKey?;dev.mirolab.teslable.port.CryptoPrimitives;dev.mirolab.teslable.port.RandomSource;kotlinx.coroutines.CoroutineScope;kotlin.time.TimeSource;dev.mirolab.teslable.port.TeslaLogger){}[0]
 
+    final val infotainmentPushes // dev.mirolab.teslable.application.dispatcher/Dispatcher.infotainmentPushes|{}infotainmentPushes[0]
+        final fun <get-infotainmentPushes>(): kotlinx.coroutines.flow/SharedFlow<com.tesla.generated.universalmessage/RoutableMessage> // dev.mirolab.teslable.application.dispatcher/Dispatcher.infotainmentPushes.<get-infotainmentPushes>|<get-infotainmentPushes>(){}[0]
     final val isListening // dev.mirolab.teslable.application.dispatcher/Dispatcher.isListening|{}isListening[0]
         final fun <get-isListening>(): kotlin/Boolean // dev.mirolab.teslable.application.dispatcher/Dispatcher.isListening.<get-isListening>|<get-isListening>(){}[0]
     final val plainBroadcasts // dev.mirolab.teslable.application.dispatcher/Dispatcher.plainBroadcasts|{}plainBroadcasts[0]
@@ -135,11 +151,13 @@ final class dev.mirolab.teslable.application.dispatcher/SessionState { // dev.mi
 final class dev.mirolab.teslable.application.infotainment/InfotainmentCommands { // dev.mirolab.teslable.application.infotainment/InfotainmentCommands|null[0]
     constructor <init>(dev.mirolab.teslable.application.vehicle/SendWithRetry) // dev.mirolab.teslable.application.infotainment/InfotainmentCommands.<init>|<init>(dev.mirolab.teslable.application.vehicle.SendWithRetry){}[0]
 
+    final suspend fun ackVehicleData(com.squareup.wire/Instant? = ..., com.squareup.wire/Instant? = ..., com.squareup.wire/Instant? = ..., com.squareup.wire/Instant? = ..., kotlin.collections/List<kotlin/Int> = ..., kotlin.time/Duration = ...): dev.mirolab.teslable.model/VehicleResult<com.tesla.generated.carserver.server/Response> // dev.mirolab.teslable.application.infotainment/InfotainmentCommands.ackVehicleData|ackVehicleData(com.squareup.wire.Instant?;com.squareup.wire.Instant?;com.squareup.wire.Instant?;com.squareup.wire.Instant?;kotlin.collections.List<kotlin.Int>;kotlin.time.Duration){}[0]
     final suspend fun addChargeSchedule(com.tesla.generated.carserver.common/ChargeSchedule, kotlin.time/Duration = ...): dev.mirolab.teslable.model/VehicleResult<kotlin/Unit> // dev.mirolab.teslable.application.infotainment/InfotainmentCommands.addChargeSchedule|addChargeSchedule(com.tesla.generated.carserver.common.ChargeSchedule;kotlin.time.Duration){}[0]
     final suspend fun addPreconditionSchedule(com.tesla.generated.carserver.common/PreconditionSchedule, kotlin.time/Duration = ...): dev.mirolab.teslable.model/VehicleResult<kotlin/Unit> // dev.mirolab.teslable.application.infotainment/InfotainmentCommands.addPreconditionSchedule|addPreconditionSchedule(com.tesla.generated.carserver.common.PreconditionSchedule;kotlin.time.Duration){}[0]
     final suspend fun autoSeatAndClimate(kotlin.collections/List<dev.mirolab.teslable.model/SeatPosition>, kotlin/Boolean, kotlin.time/Duration = ...): dev.mirolab.teslable.model/VehicleResult<kotlin/Unit> // dev.mirolab.teslable.application.infotainment/InfotainmentCommands.autoSeatAndClimate|autoSeatAndClimate(kotlin.collections.List<dev.mirolab.teslable.model.SeatPosition>;kotlin.Boolean;kotlin.time.Duration){}[0]
     final suspend fun batchRemoveChargeSchedules(kotlin/Boolean, kotlin/Boolean, kotlin/Boolean, kotlin.time/Duration = ...): dev.mirolab.teslable.model/VehicleResult<kotlin/Unit> // dev.mirolab.teslable.application.infotainment/InfotainmentCommands.batchRemoveChargeSchedules|batchRemoveChargeSchedules(kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.time.Duration){}[0]
     final suspend fun batchRemovePreconditionSchedules(kotlin/Boolean, kotlin/Boolean, kotlin/Boolean, kotlin.time/Duration = ...): dev.mirolab.teslable.model/VehicleResult<kotlin/Unit> // dev.mirolab.teslable.application.infotainment/InfotainmentCommands.batchRemovePreconditionSchedules|batchRemovePreconditionSchedules(kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.time.Duration){}[0]
+    final suspend fun cancelDriveSubscription(kotlin.time/Duration = ...): dev.mirolab.teslable.model/VehicleResult<kotlin/Unit> // dev.mirolab.teslable.application.infotainment/InfotainmentCommands.cancelDriveSubscription|cancelDriveSubscription(kotlin.time.Duration){}[0]
     final suspend fun cancelSoftwareUpdate(kotlin.time/Duration = ...): dev.mirolab.teslable.model/VehicleResult<kotlin/Unit> // dev.mirolab.teslable.application.infotainment/InfotainmentCommands.cancelSoftwareUpdate|cancelSoftwareUpdate(kotlin.time.Duration){}[0]
     final suspend fun chargeMaxRange(kotlin.time/Duration = ...): dev.mirolab.teslable.model/VehicleResult<kotlin/Unit> // dev.mirolab.teslable.application.infotainment/InfotainmentCommands.chargeMaxRange|chargeMaxRange(kotlin.time.Duration){}[0]
     final suspend fun chargeStandardRange(kotlin.time/Duration = ...): dev.mirolab.teslable.model/VehicleResult<kotlin/Unit> // dev.mirolab.teslable.application.infotainment/InfotainmentCommands.chargeStandardRange|chargeStandardRange(kotlin.time.Duration){}[0]
@@ -184,10 +202,51 @@ final class dev.mirolab.teslable.application.infotainment/InfotainmentCommands {
     final suspend fun setSteeringWheelHeater(kotlin/Boolean, kotlin.time/Duration = ...): dev.mirolab.teslable.model/VehicleResult<kotlin/Unit> // dev.mirolab.teslable.application.infotainment/InfotainmentCommands.setSteeringWheelHeater|setSteeringWheelHeater(kotlin.Boolean;kotlin.time.Duration){}[0]
     final suspend fun setSunroof(kotlin/Int, kotlin.time/Duration = ...): dev.mirolab.teslable.model/VehicleResult<kotlin/Unit> // dev.mirolab.teslable.application.infotainment/InfotainmentCommands.setSunroof|setSunroof(kotlin.Int;kotlin.time.Duration){}[0]
     final suspend fun setVolume(kotlin/Float, kotlin.time/Duration = ...): dev.mirolab.teslable.model/VehicleResult<kotlin/Unit> // dev.mirolab.teslable.application.infotainment/InfotainmentCommands.setVolume|setVolume(kotlin.Float;kotlin.time.Duration){}[0]
+    final suspend fun subscribeDriveState(kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/String? = ..., kotlin/Boolean = ..., kotlin.time/Duration = ...): dev.mirolab.teslable.model/VehicleResult<com.tesla.generated.carserver.server/Response> // dev.mirolab.teslable.application.infotainment/InfotainmentCommands.subscribeDriveState|subscribeDriveState(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.String?;kotlin.Boolean;kotlin.time.Duration){}[0]
     final suspend fun toggleMediaPlayback(kotlin.time/Duration = ...): dev.mirolab.teslable.model/VehicleResult<kotlin/Unit> // dev.mirolab.teslable.application.infotainment/InfotainmentCommands.toggleMediaPlayback|toggleMediaPlayback(kotlin.time.Duration){}[0]
     final suspend fun ventWindows(kotlin.time/Duration = ...): dev.mirolab.teslable.model/VehicleResult<kotlin/Unit> // dev.mirolab.teslable.application.infotainment/InfotainmentCommands.ventWindows|ventWindows(kotlin.time.Duration){}[0]
     final suspend fun volumeDown(kotlin.time/Duration = ...): dev.mirolab.teslable.model/VehicleResult<kotlin/Unit> // dev.mirolab.teslable.application.infotainment/InfotainmentCommands.volumeDown|volumeDown(kotlin.time.Duration){}[0]
     final suspend fun volumeUp(kotlin.time/Duration = ...): dev.mirolab.teslable.model/VehicleResult<kotlin/Unit> // dev.mirolab.teslable.application.infotainment/InfotainmentCommands.volumeUp|volumeUp(kotlin.time.Duration){}[0]
+}
+
+final class dev.mirolab.teslable.application.infotainment/PiiSubscriptionCodec { // dev.mirolab.teslable.application.infotainment/PiiSubscriptionCodec|null[0]
+    constructor <init>(dev.mirolab.teslable.port/EcdhPrivateKey?, dev.mirolab.teslable.port/CryptoPrimitives, dev.mirolab.teslable.port/TeslaLogger = ...) // dev.mirolab.teslable.application.infotainment/PiiSubscriptionCodec.<init>|<init>(dev.mirolab.teslable.port.EcdhPrivateKey?;dev.mirolab.teslable.port.CryptoPrimitives;dev.mirolab.teslable.port.TeslaLogger){}[0]
+
+    final fun candidateFormats(): kotlin.collections/List<dev.mirolab.teslable.application.infotainment/PiiKeyFormat> // dev.mirolab.teslable.application.infotainment/PiiSubscriptionCodec.candidateFormats|candidateFormats(){}[0]
+    final fun encodeSubscriberPublicKey(dev.mirolab.teslable.application.infotainment/PiiKeyFormat): kotlin/String? // dev.mirolab.teslable.application.infotainment/PiiSubscriptionCodec.encodeSubscriberPublicKey|encodeSubscriberPublicKey(dev.mirolab.teslable.application.infotainment.PiiKeyFormat){}[0]
+    final fun noteFormatAccepted(dev.mirolab.teslable.application.infotainment/PiiKeyFormat) // dev.mirolab.teslable.application.infotainment/PiiSubscriptionCodec.noteFormatAccepted|noteFormatAccepted(dev.mirolab.teslable.application.infotainment.PiiKeyFormat){}[0]
+    final fun noteFormatAttempted(dev.mirolab.teslable.application.infotainment/PiiKeyFormat) // dev.mirolab.teslable.application.infotainment/PiiSubscriptionCodec.noteFormatAttempted|noteFormatAttempted(dev.mirolab.teslable.application.infotainment.PiiKeyFormat){}[0]
+    final fun shouldUpgradeForPiiKey(): kotlin/Boolean // dev.mirolab.teslable.application.infotainment/PiiSubscriptionCodec.shouldUpgradeForPiiKey|shouldUpgradeForPiiKey(){}[0]
+    final suspend fun processResponse(com.tesla.generated.carserver.server/Response, dev.mirolab.teslable.model/PublicKeyBytes?): dev.mirolab.teslable.application.infotainment/ResolvedVehiclePush? // dev.mirolab.teslable.application.infotainment/PiiSubscriptionCodec.processResponse|processResponse(com.tesla.generated.carserver.server.Response;dev.mirolab.teslable.model.PublicKeyBytes?){}[0]
+    final suspend fun resolveVehicleData(com.tesla.generated.carserver.vehicle/VehicleData, dev.mirolab.teslable.model/PublicKeyBytes?): dev.mirolab.teslable.application.infotainment/ResolvedVehiclePush // dev.mirolab.teslable.application.infotainment/PiiSubscriptionCodec.resolveVehicleData|resolveVehicleData(com.tesla.generated.carserver.vehicle.VehicleData;dev.mirolab.teslable.model.PublicKeyBytes?){}[0]
+
+    final object Companion { // dev.mirolab.teslable.application.infotainment/PiiSubscriptionCodec.Companion|null[0]
+        final const val FIELD_CHARGE_STATE // dev.mirolab.teslable.application.infotainment/PiiSubscriptionCodec.Companion.FIELD_CHARGE_STATE|{}FIELD_CHARGE_STATE[0]
+            final fun <get-FIELD_CHARGE_STATE>(): kotlin/Int // dev.mirolab.teslable.application.infotainment/PiiSubscriptionCodec.Companion.FIELD_CHARGE_STATE.<get-FIELD_CHARGE_STATE>|<get-FIELD_CHARGE_STATE>(){}[0]
+        final const val FIELD_CLIMATE_STATE // dev.mirolab.teslable.application.infotainment/PiiSubscriptionCodec.Companion.FIELD_CLIMATE_STATE|{}FIELD_CLIMATE_STATE[0]
+            final fun <get-FIELD_CLIMATE_STATE>(): kotlin/Int // dev.mirolab.teslable.application.infotainment/PiiSubscriptionCodec.Companion.FIELD_CLIMATE_STATE.<get-FIELD_CLIMATE_STATE>|<get-FIELD_CLIMATE_STATE>(){}[0]
+        final const val FIELD_CLOSURES_STATE // dev.mirolab.teslable.application.infotainment/PiiSubscriptionCodec.Companion.FIELD_CLOSURES_STATE|{}FIELD_CLOSURES_STATE[0]
+            final fun <get-FIELD_CLOSURES_STATE>(): kotlin/Int // dev.mirolab.teslable.application.infotainment/PiiSubscriptionCodec.Companion.FIELD_CLOSURES_STATE.<get-FIELD_CLOSURES_STATE>|<get-FIELD_CLOSURES_STATE>(){}[0]
+        final const val FIELD_DRIVE_STATE // dev.mirolab.teslable.application.infotainment/PiiSubscriptionCodec.Companion.FIELD_DRIVE_STATE|{}FIELD_DRIVE_STATE[0]
+            final fun <get-FIELD_DRIVE_STATE>(): kotlin/Int // dev.mirolab.teslable.application.infotainment/PiiSubscriptionCodec.Companion.FIELD_DRIVE_STATE.<get-FIELD_DRIVE_STATE>|<get-FIELD_DRIVE_STATE>(){}[0]
+        final const val FIELD_MEDIA_DETAIL_STATE // dev.mirolab.teslable.application.infotainment/PiiSubscriptionCodec.Companion.FIELD_MEDIA_DETAIL_STATE|{}FIELD_MEDIA_DETAIL_STATE[0]
+            final fun <get-FIELD_MEDIA_DETAIL_STATE>(): kotlin/Int // dev.mirolab.teslable.application.infotainment/PiiSubscriptionCodec.Companion.FIELD_MEDIA_DETAIL_STATE.<get-FIELD_MEDIA_DETAIL_STATE>|<get-FIELD_MEDIA_DETAIL_STATE>(){}[0]
+        final const val FIELD_MEDIA_STATE // dev.mirolab.teslable.application.infotainment/PiiSubscriptionCodec.Companion.FIELD_MEDIA_STATE|{}FIELD_MEDIA_STATE[0]
+            final fun <get-FIELD_MEDIA_STATE>(): kotlin/Int // dev.mirolab.teslable.application.infotainment/PiiSubscriptionCodec.Companion.FIELD_MEDIA_STATE.<get-FIELD_MEDIA_STATE>|<get-FIELD_MEDIA_STATE>(){}[0]
+        final const val FIELD_TIRE_PRESSURE_STATE // dev.mirolab.teslable.application.infotainment/PiiSubscriptionCodec.Companion.FIELD_TIRE_PRESSURE_STATE|{}FIELD_TIRE_PRESSURE_STATE[0]
+            final fun <get-FIELD_TIRE_PRESSURE_STATE>(): kotlin/Int // dev.mirolab.teslable.application.infotainment/PiiSubscriptionCodec.Companion.FIELD_TIRE_PRESSURE_STATE.<get-FIELD_TIRE_PRESSURE_STATE>|<get-FIELD_TIRE_PRESSURE_STATE>(){}[0]
+    }
+}
+
+final class dev.mirolab.teslable.application.infotainment/ResolvedVehiclePush { // dev.mirolab.teslable.application.infotainment/ResolvedVehiclePush|null[0]
+    constructor <init>(com.tesla.generated.carserver.vehicle/VehicleData, kotlin.collections/List<kotlin/Int>, kotlin.collections/List<kotlin/Int>) // dev.mirolab.teslable.application.infotainment/ResolvedVehiclePush.<init>|<init>(com.tesla.generated.carserver.vehicle.VehicleData;kotlin.collections.List<kotlin.Int>;kotlin.collections.List<kotlin.Int>){}[0]
+
+    final val data // dev.mirolab.teslable.application.infotainment/ResolvedVehiclePush.data|{}data[0]
+        final fun <get-data>(): com.tesla.generated.carserver.vehicle/VehicleData // dev.mirolab.teslable.application.infotainment/ResolvedVehiclePush.data.<get-data>|<get-data>(){}[0]
+    final val decryptedFieldNumbers // dev.mirolab.teslable.application.infotainment/ResolvedVehiclePush.decryptedFieldNumbers|{}decryptedFieldNumbers[0]
+        final fun <get-decryptedFieldNumbers>(): kotlin.collections/List<kotlin/Int> // dev.mirolab.teslable.application.infotainment/ResolvedVehiclePush.decryptedFieldNumbers.<get-decryptedFieldNumbers>|<get-decryptedFieldNumbers>(){}[0]
+    final val failedFieldNumbers // dev.mirolab.teslable.application.infotainment/ResolvedVehiclePush.failedFieldNumbers|{}failedFieldNumbers[0]
+        final fun <get-failedFieldNumbers>(): kotlin.collections/List<kotlin/Int> // dev.mirolab.teslable.application.infotainment/ResolvedVehiclePush.failedFieldNumbers.<get-failedFieldNumbers>|<get-failedFieldNumbers>(){}[0]
 }
 
 final class dev.mirolab.teslable.application.logging/SafeLogger : dev.mirolab.teslable.port/TeslaLogger { // dev.mirolab.teslable.application.logging/SafeLogger|null[0]
@@ -280,10 +339,14 @@ final class dev.mirolab.teslable.application.vehicle/VehicleSession { // dev.mir
         final fun <get-info>(): dev.mirolab.teslable.application.vcsec/VehicleInfoQueries // dev.mirolab.teslable.application.vehicle/VehicleSession.info.<get-info>|<get-info>(){}[0]
     final val infotainment // dev.mirolab.teslable.application.vehicle/VehicleSession.infotainment|{}infotainment[0]
         final fun <get-infotainment>(): dev.mirolab.teslable.application.infotainment/InfotainmentCommands // dev.mirolab.teslable.application.vehicle/VehicleSession.infotainment.<get-infotainment>|<get-infotainment>(){}[0]
+    final val infotainmentPushes // dev.mirolab.teslable.application.vehicle/VehicleSession.infotainmentPushes|{}infotainmentPushes[0]
+        final fun <get-infotainmentPushes>(): kotlinx.coroutines.flow/SharedFlow<com.tesla.generated.universalmessage/RoutableMessage> // dev.mirolab.teslable.application.vehicle/VehicleSession.infotainmentPushes.<get-infotainmentPushes>|<get-infotainmentPushes>(){}[0]
     final val keys // dev.mirolab.teslable.application.vehicle/VehicleSession.keys|{}keys[0]
         final fun <get-keys>(): dev.mirolab.teslable.application.vcsec/KeyManagement // dev.mirolab.teslable.application.vehicle/VehicleSession.keys.<get-keys>|<get-keys>(){}[0]
     final val pairing // dev.mirolab.teslable.application.vehicle/VehicleSession.pairing|{}pairing[0]
         final fun <get-pairing>(): dev.mirolab.teslable.application.pairing/Pairing // dev.mirolab.teslable.application.vehicle/VehicleSession.pairing.<get-pairing>|<get-pairing>(){}[0]
+    final val piiCodec // dev.mirolab.teslable.application.vehicle/VehicleSession.piiCodec|{}piiCodec[0]
+        final fun <get-piiCodec>(): dev.mirolab.teslable.application.infotainment/PiiSubscriptionCodec // dev.mirolab.teslable.application.vehicle/VehicleSession.piiCodec.<get-piiCodec>|<get-piiCodec>(){}[0]
     final val retryInterval // dev.mirolab.teslable.application.vehicle/VehicleSession.retryInterval|{}retryInterval[0]
         final fun <get-retryInterval>(): kotlin.time/Duration // dev.mirolab.teslable.application.vehicle/VehicleSession.retryInterval.<get-retryInterval>|<get-retryInterval>(){}[0]
     final val send // dev.mirolab.teslable.application.vehicle/VehicleSession.send|{}send[0]
@@ -296,6 +359,7 @@ final class dev.mirolab.teslable.application.vehicle/VehicleSession { // dev.mir
     final fun isReady(com.tesla.generated.universalmessage/Domain): kotlin/Boolean // dev.mirolab.teslable.application.vehicle/VehicleSession.isReady|isReady(com.tesla.generated.universalmessage.Domain){}[0]
     final suspend fun connect(): kotlin.collections/Set<com.tesla.generated.universalmessage/Domain> // dev.mirolab.teslable.application.vehicle/VehicleSession.connect|connect(){}[0]
     final suspend fun disconnect() // dev.mirolab.teslable.application.vehicle/VehicleSession.disconnect|disconnect(){}[0]
+    final suspend fun infotainmentVehiclePublicKey(): dev.mirolab.teslable.model/PublicKeyBytes? // dev.mirolab.teslable.application.vehicle/VehicleSession.infotainmentVehiclePublicKey|infotainmentVehiclePublicKey(){}[0]
     final suspend fun startSession(kotlin.collections/Set<com.tesla.generated.universalmessage/Domain> = ..., kotlin.time/Duration = ...): dev.mirolab.teslable.model/VehicleResult<kotlin/Unit> // dev.mirolab.teslable.application.vehicle/VehicleSession.startSession|startSession(kotlin.collections.Set<com.tesla.generated.universalmessage.Domain>;kotlin.time.Duration){}[0]
 }
 

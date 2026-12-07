@@ -18,7 +18,17 @@ struct LiveTab: View {
             header(state)
             VStack(spacing: 2) {
                 gearRow(state.gear)
-                Text(state.lockText).font(.subheadline).foregroundStyle(.secondary).padding(.top, 4)
+                HStack(alignment: .lastTextBaseline, spacing: 4) {
+                    Text(state.speedText)
+                        .font(.system(size: 54, weight: .bold, design: .rounded).monospacedDigit())
+                    if state.speedText != ClusterText.none {
+                        Text("km/h")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.top, 2)
+                Text(state.lockText).font(.subheadline).foregroundStyle(.secondary).padding(.top, 2)
             }
             .opacity(state.isStale ? 0.4 : 1)
             Button { continuity.showsDetail = true } label: {

@@ -85,9 +85,13 @@ struct AccelerationTestView: View {
             AccelHistorySheet(history: $history, store: store)
         }
         .onAppear {
+            monitor.accelTestVisible = true
             history = store.load()
             let initialSpeed = diagnostics.lastDrive.flatMap(AccelerationEngine.preciseKmh) ?? 0
             engine.reset(currentSpeedKmh: initialSpeed)
+        }
+        .onDisappear {
+            monitor.accelTestVisible = false
         }
         .onChange(of: diagnostics.lastDrive) { reading in
             guard let reading, reading.at != lastIngestedAt else { return }
