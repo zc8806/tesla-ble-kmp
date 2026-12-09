@@ -68,8 +68,8 @@ struct DashboardView: View {
         let chargeReading = diagnostics.lastCharge
         let state = ClusterState(live: monitor.live, link: monitor.link, now: now, drive: drive)
 
-        let speedValue = Int(drive.flatMap(ClusterState.kmh) ?? "") ?? 0
-        let speedDisplay = drive.flatMap(ClusterState.kmh) ?? "0"
+        let speedValue = monitor.liveSpeedKmh ?? (Int(drive.flatMap(ClusterState.kmh) ?? "") ?? 0)
+        let speedDisplay = monitor.liveSpeedKmh.map(String.init) ?? (drive.flatMap(ClusterState.kmh) ?? "0")
         let powerKw = drive.flatMap(Self.powerKw)
         let gearDisplay = state.gear
         let insideTemp = climate.flatMap { Self.temperatureText($0, key: "inside_temp_celsius") } ?? "—"

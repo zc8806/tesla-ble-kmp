@@ -669,7 +669,7 @@ final class StateDiagnosticsModel: ObservableObject {
     /// 只在 Infotainment 会话已就绪且没有手动查询/钥匙替换时发一次，不改 Query 页 `reading` 也不写日志；
     /// 返回 `.failed` 时调用方立即执行长退避，杜绝超时请求在车机侧排队阻塞车速推送。
     @discardableResult
-    func pollAuxiliary(_ category: DiagnosticCategory) async -> AuxPollOutcome {
+    func pollAuxiliary(_ category: DiagnosticCategory, timeoutMs: Int64 = StateDiagnosticsModel.auxiliaryTimeoutMs) async -> AuxPollOutcome {
         guard category == .climate || category == .media || category == .mediaDetail || category == .tirePressure || category == .charge else {
             return .skipped
         }
@@ -684,7 +684,7 @@ final class StateDiagnosticsModel: ObservableObject {
         guard let link = backend.open() else { return .skipped }
         let started = generation
         let startedAt = Date()
-        let fetch = await link.getState(category, timeoutMs: Self.auxiliaryTimeoutMs)
+        let fetch = await link.getState(category, timeoutMs: timeoutMs)
         guard started == generation else { return .skipped }
         if case .failure(.noSession) = fetch {
             infotainmentSessionReady = false

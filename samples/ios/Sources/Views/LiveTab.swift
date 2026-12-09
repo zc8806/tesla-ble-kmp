@@ -19,9 +19,10 @@ struct LiveTab: View {
             VStack(spacing: 2) {
                 gearRow(state.gear)
                 HStack(alignment: .lastTextBaseline, spacing: 4) {
-                    Text(state.speedText)
+                    let speedText = monitor.liveSpeedKmh.map(String.init) ?? state.speedText
+                    Text(speedText)
                         .font(.system(size: 54, weight: .bold, design: .rounded).monospacedDigit())
-                    if state.speedText != ClusterText.none {
+                    if speedText != ClusterText.none {
                         Text("km/h")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.secondary)

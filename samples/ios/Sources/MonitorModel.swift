@@ -25,6 +25,14 @@ final class MonitorModel: ObservableObject {
     @Published var vinKnown = false
     @Published var pollSeconds = MonitorEngine.defaultPollSeconds
     @Published var logStats = LogStats()
+    /// 经低延迟浮点速度微外推补偿后的实时整 km/h（0ms 直出，驻车/未连接为 nil）。
+    @Published var liveSpeedKmh: Int? = nil
+
+    private var lastRawSpeedKmh: Double?
+    private var lastRawSpeedAt: Date?
+    private var smoothedAccelKmhPerSec: Double = 0
+    private var lastDriveRttMs: Int = 130
+    private var speedTickerTask: Task<Swift.Void, Never>?
 
     private var started = false
     /// App 在前台（scenePhase == active）。只在前台保持 DriveState 订阅。
@@ -78,52 +86,10 @@ final class MonitorModel: ObservableObject {
             forName: UIApplication.protectedDataWillBecomeUnavailableNotification, object: nil, queue: .main
         ) { _ in engine.noteProtectedData(available: false) }
         engine.autoConnectIfSaved()
-        // 车速与行驶数据：使用 VehicleDataSubscription 主动推送（50ms 上限，约 60–90ms 实车帧率），
-        // 自动建链、每 90 秒续订、超 6 秒静默或异常自动重建，完全不占轮询带宽。
+        // 车速优先 + 单通道串行交错辅助数据（参考 TPLAYER 实测策略）：
+        // 严格 1-in-flight 零排队，P 挡不轮询车速、D/R 挡车速绝对优先并在帧间按需插入单包辅助状态。
         Task { [weak self] in
             await self?.runDriveSubscriptionLoop()
-        }
-        // 仪表盘低频辅助数据：车速优先级大于一切——仅在横屏仪表盘可见、非测速页、车速稳定无加减速且未处于超时退避期时极低频单发；
-        // 一旦遇到任何 BLE 超时/失败立即退避 10 秒，绝不连续塞请求阻塞车机推送队列。
-        Task { [weak self] in
-            var lastClimateAt = Date.distantPast
-            var lastMediaAt = Date.distantPast
-            var lastMediaDetailAt = Date.distantPast
-            var lastTireAt = Date.distantPast
-            var lastChargeAt = Date.distantPast
-            var auxBackoffUntil = Date.distantPast
-            while let self {
-                try? await Task.sleep(nanoseconds: 3_500_000_000)
-                let now = Date()
-                guard self.isActive,
-                      self.dashboardVisible,
-                      !self.accelTestVisible,
-                      now >= auxBackoffUntil,
-                      StateDiagnostics.buttonsEnabled(self.diagnostics.inputs),
-                      !self.diagnostics.isSpeedActivelyChanging(now: now) else { continue }
-                let category: DiagnosticCategory?
-                if now.timeIntervalSince(lastMediaAt) >= 20 {
-                    lastMediaAt = now
-                    category = .media
-                } else if now.timeIntervalSince(lastMediaDetailAt) >= 25 {
-                    lastMediaDetailAt = now
-                    category = .mediaDetail
-                } else if now.timeIntervalSince(lastClimateAt) >= 45 {
-                    lastClimateAt = now
-                    category = .climate
-                } else if now.timeIntervalSince(lastTireAt) >= 60 {
-                    lastTireAt = now
-                    category = .tirePressure
-                } else if now.timeIntervalSince(lastChargeAt) >= 60 {
-                    lastChargeAt = now
-                    category = .charge
-                } else {
-                    category = nil
-                }
-                if let category, await self.diagnostics.pollAuxiliary(category) == .failed {
-                    auxBackoffUntil = Date().addingTimeInterval(10)
-                }
-            }
         }
     }
 
@@ -158,7 +124,7 @@ final class MonitorModel: ObservableObject {
 
     /// 앱 화면 상태가 바뀌었다(`ContentView` 가 부른다). 시험 중에는 기록하지 않는다.
     func scenePhaseChanged(_ phase: String) {
-        isActive = phase == "active"
+        isActive = phase != "background"
         if Self.runningTests { return }
         engine.noteScenePhase(phase)
     }
@@ -190,110 +156,290 @@ final class MonitorModel: ObservableObject {
 
     var isStopped: Bool { link == .stopped }
 
-    // MARK: - DriveState 自动订阅推送（VehicleDataSubscription）
+    private func logObserve(_ text: String) {
+        engine.log.write(LogLine.observe(ts: engine.log.stamp(), text: text))
+    }
 
-    /// 当 App 在前台、已连接且车辆唤醒并登记钥匙时，自动维持 120s 极速订阅（20ms 上限，若被拒自动回退 50ms）并每 90s 续订；
-    /// 若检测到推送帧含未解开的 PII 加密字段，则不中断监听流、原地平滑升级协商 PII 公钥，超过 20s 无任何推送帧才重建订阅。
+    // MARK: - DriveState 0排队单路直读 + 浮点速度微外推补偿
+
+    /// 更新原始浮点车速样本并计算平滑加速度（km/h/s），用于抵消 BLE 半程传输延迟（约 60~110ms）。
+    private func updateSpeedSample(values: DriveValues, rttMs: Int, now: Date) {
+        lastDriveRttMs = rttMs
+        let rawMph: Double? = values.speedFloat.map(Double.init) ?? values.speed.map(Double.init)
+        guard let mph = rawMph else { return }
+        let kmh = max(0, mph * 1.609344)
+        if kmh < 0.5 || live.items[.gear]?.value == "PARK" {
+            lastRawSpeedKmh = 0
+            lastRawSpeedAt = now
+            smoothedAccelKmhPerSec = 0
+            liveSpeedKmh = 0
+            return
+        }
+        if let prevKmh = lastRawSpeedKmh, let prevAt = lastRawSpeedAt {
+            let dt = now.timeIntervalSince(prevAt)
+            if dt >= 0.04 && dt <= 0.6 {
+                let instAccel = max(-35.0, min(35.0, (kmh - prevKmh) / dt))
+                // 加减速换向时立刻跟随，避免松电门/刹车过冲
+                if (instAccel > 0 && smoothedAccelKmhPerSec < 0) || (instAccel < 0 && smoothedAccelKmhPerSec > 0) {
+                    smoothedAccelKmhPerSec = instAccel
+                } else {
+                    smoothedAccelKmhPerSec = smoothedAccelKmhPerSec * 0.45 + instAccel * 0.55
+                }
+            } else if dt > 0.6 {
+                smoothedAccelKmhPerSec = 0
+            }
+        }
+        lastRawSpeedKmh = kmh
+        lastRawSpeedAt = now
+        refreshProjectedSpeed(now: now)
+    }
+
+    private func refreshProjectedSpeed(now: Date) {
+        guard let baseKmh = lastRawSpeedKmh, let baseAt = lastRawSpeedAt else { return }
+        if baseKmh < 0.5 || live.items[.gear]?.value == "PARK" {
+            if liveSpeedKmh != 0 { liveSpeedKmh = 0 }
+            return
+        }
+        let elapsed = max(0, now.timeIntervalSince(baseAt))
+        // 超过 0.5s 没收到新包时停止外推，防止漂移
+        guard elapsed <= 0.5 else { return }
+        let halfRttSec = min(0.11, Double(lastDriveRttMs) / 2000.0)
+        let leadSec = min(0.16, halfRttSec + elapsed)
+        let projected = max(0.0, baseKmh + smoothedAccelKmhPerSec * leadSec)
+        let rounded = Int(projected.rounded())
+        if liveSpeedKmh != rounded {
+            liveSpeedKmh = rounded
+        }
+    }
+
+    private func ensureSpeedTicker(running: Bool) {
+        if running {
+            guard speedTickerTask == nil else { return }
+            speedTickerTask = Task<Swift.Void, Never> { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 33_000_000) // 30Hz 帧间平滑步进
+                    guard let self else { break }
+                    self.refreshProjectedSpeed(now: Date())
+                }
+            }
+        } else {
+            speedTickerTask?.cancel()
+            speedTickerTask = nil
+        }
+    }
+
+    /// 零排队单路直读：
+    /// - P 挡驻车：仅连上/切回 P 挡读 1 次，之后 0 轮询（等待 VCSEC 0ms 换挡广播唤醒）；
+    /// - D/R 挡行驶（或打开测速页）：严格 1 路在途、0ms 无缝连发 `getState(DRIVE)`，杜绝车机内部排队，
+    ///   同时启用 30Hz 浮点加速度微外推抵消最后 ~70ms 传输半程延迟。
     private func runDriveSubscriptionLoop() async {
         while !Task.isCancelled {
             guard isActive,
                   !engine.keyGate.isReplaceWanted,
                   case .connected(let box) = link,
                   StateDiagnostics.buttonsEnabled(diagnostics.inputs) else {
-                try? await Task.sleep(nanoseconds: 500_000_000)
+                ensureSpeedTicker(running: false)
+                try? await Task.sleep(nanoseconds: 250_000_000)
                 continue
             }
             let vehicle = box.vehicle
             do {
                 let domains: Set<VehicleDomain> = [VehicleDomain.infotainment]
                 let sess = try await vehicle.startSession(domains: domains, timeout: nil)
-                guard case .success = onEnum(of: sess) else {
-                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                switch onEnum(of: sess) {
+                case .success:
+                    logObserve("[app:drive] startSession=Success")
+                case .failure(let f):
+                    logObserve("[app:drive] startSession=Failure(\(f.error.message))")
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    continue
+                case .uncertain(let u):
+                    logObserve("[app:drive] startSession=Uncertain(\(u.error.message))")
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
                     continue
                 }
                 diagnostics.markInfotainmentSessionReady()
 
-                var lastAnyPushAt = Date()
+                var frameCount = 0
                 var lastFrameAt: Date?
-                let listener = Task { [weak self] in
-                    nonisolated(unsafe) let stream = vehicle.drivePushEvents
-                    for await data in stream {
-                        guard let self, !Task.isCancelled else { break }
-                        let now = Date()
-                        lastAnyPushAt = now
-                        if data.climate_state != nil {
-                            self.diagnostics.applyPushedAuxiliary(.climate, fields: StateFields.extract(.climate, from: data))
+                var parkedSeeded = false
+                var sessionBroken = false
+                var driveFramesSinceAux = 0
+                var auxLastAt: [DiagnosticCategory: Date] = [:]
+                var auxBackoffUntil: [DiagnosticCategory: Date] = [:]
+                var lastMediaTitle: String?
+
+                // 首屏铺底顺序 + 行驶巡航刷新周期（秒）：速度绝对优先，低频串行交错不排队
+                let auxOrder: [(DiagnosticCategory, TimeInterval)] = [
+                    (.charge, 25),
+                    (.climate, 25),
+                    (.media, 8),
+                    (.mediaDetail, 20),
+                    (.tirePressure, 45),
+                ]
+
+                func nextDueAux(now: Date) -> (category: DiagnosticCategory, isInitial: Bool, overdue: TimeInterval)? {
+                    guard dashboardVisible, !accelTestVisible else { return nil }
+                    // 1. 优先补齐首屏缺失项（让仪表盘各卡片尽快亮起）
+                    for (cat, _) in auxOrder {
+                        if auxLastAt[cat] == nil, now >= (auxBackoffUntil[cat] ?? .distantPast) {
+                            return (cat, true, .greatestFiniteMagnitude)
                         }
-                        if data.charge_state != nil {
-                            self.diagnostics.applyPushedAuxiliary(.charge, fields: StateFields.extract(.charge, from: data))
+                    }
+                    // 2. 巡航期挑超期最久的单个分类
+                    var best: (DiagnosticCategory, TimeInterval)?
+                    for (cat, interval) in auxOrder {
+                        guard now >= (auxBackoffUntil[cat] ?? .distantPast) else { continue }
+                        let elapsed = now.timeIntervalSince(auxLastAt[cat] ?? .distantPast)
+                        if elapsed >= interval {
+                            let overdue = elapsed - interval
+                            if best == nil || overdue > best!.1 {
+                                best = (cat, overdue)
+                            }
                         }
-                        if data.media_state != nil {
-                            self.diagnostics.applyPushedAuxiliary(.media, fields: StateFields.extract(.media, from: data))
+                    }
+                    return best.map { ($0.0, false, $0.1) }
+                }
+
+                func runOneAux(_ cat: DiagnosticCategory, timeoutMs: Int64) async {
+                    let startedAt = Date()
+                    let outcome = await diagnostics.pollAuxiliary(cat, timeoutMs: timeoutMs)
+                    let doneAt = Date()
+                    let rtt = max(1, Int((doneAt.timeIntervalSince(startedAt) * 1000).rounded()))
+                    switch outcome {
+                    case .succeeded:
+                        let wasInitial = auxLastAt[cat] == nil
+                        auxLastAt[cat] = doneAt
+                        auxBackoffUntil[cat] = nil
+                        engine.notePushActivity()
+                        if cat == .media {
+                            let title = diagnostics.lastMedia?.fields.first(where: { $0.label == "now_playing_title" })?.value
+                            if title != lastMediaTitle {
+                                lastMediaTitle = title
+                                // 切歌时下次槽位立即补拉专辑/总时长/进度
+                                auxLastAt[.mediaDetail] = .distantPast
+                            }
                         }
-                        if data.media_detail_state != nil {
-                            self.diagnostics.applyPushedAuxiliary(.mediaDetail, fields: StateFields.extract(.mediaDetail, from: data))
+                        if wasInitial {
+                            logObserve("[app:aux] init category=\(cat.logName) rtt=\(rtt)ms")
                         }
-                        if data.tire_pressure_state != nil {
-                            self.diagnostics.applyPushedAuxiliary(.tirePressure, fields: StateFields.extract(.tirePressure, from: data))
-                        }
-                        guard data.drive_state != nil else { continue }
-                        self.engine.notePushActivity()
-                        let gapMs = lastFrameAt.map { Int((now.timeIntervalSince($0) * 1000).rounded()) } ?? 0
-                        lastFrameAt = now
-                        let incoming = StateFields.driveValues(from: data)
-                        let vcsecGear = self.live.items[.gear]?.value
-                        self.diagnostics.applyPushedDrive(values: incoming, vcsecGear: vcsecGear, intervalMs: gapMs, now: now)
+                    case .failed:
+                        auxBackoffUntil[cat] = doneAt.addingTimeInterval(10)
+                        logObserve("[app:aux] category=\(cat.logName) outcome=failed rtt=\(rtt)ms backoff=10s")
+                    case .skipped:
+                        break
                     }
                 }
-                defer { listener.cancel() }
 
-                let sub = try await vehicle.subscribeDriveState(durationSeconds: 60, maxUpdateRateMs: 20, timeout: nil)
-                guard case .success = onEnum(of: sub) else {
-                    try? await Task.sleep(nanoseconds: 1_500_000_000)
-                    continue
-                }
-
-                var subscribedAt = Date()
-                var lastUpgradeAt = Date.distantPast
-                lastAnyPushAt = subscribedAt
                 while !Task.isCancelled,
                       isActive,
+                      !sessionBroken,
                       !engine.keyGate.isReplaceWanted,
                       case .connected(let cur) = link,
                       cur.vehicle === vehicle,
                       diagnostics.sleepStatus == "AWAKE" {
-                    try? await Task.sleep(nanoseconds: 1_000_000_000)
-                    let now = Date()
-                    // 检测到加密字段需要升级协商 PII 公钥：不断开监听流，每 3 秒原地平滑升级下一个公钥格式（试完即止，不死循环）。
-                    if vehicle.needsDriveSubscriptionUpgrade && now.timeIntervalSince(lastUpgradeAt) >= 3 {
-                        lastUpgradeAt = now
-                        let upgrade = try await vehicle.subscribeDriveState(durationSeconds: 60, maxUpdateRateMs: 20, timeout: nil)
-                        if case .success = onEnum(of: upgrade) {
-                            subscribedAt = Date()
+                    let gear = live.items[.gear]?.value
+                    let activeDriving = (gear != nil && gear != "PARK") || accelTestVisible
+                    if !activeDriving {
+                        ensureSpeedTicker(running: false)
+                        if !parkedSeeded {
+                            parkedSeeded = true
+                            let reqStart = Date()
+                            let res = try? await vehicle.getState(
+                                category: StateCategory.drive,
+                                timeout: Timeouts.shared.seconds(seconds: 1.5)
+                            )
+                            if let res {
+                                switch onEnum(of: res) {
+                                case .success(let s):
+                                    if let vd = s.value as? VehicleData {
+                                        let now = Date()
+                                        let rtt = max(1, Int((now.timeIntervalSince(reqStart) * 1000).rounded()))
+                                        engine.notePushActivity()
+                                        let incoming = StateFields.driveValues(from: vd)
+                                        diagnostics.applyPushedDrive(
+                                            values: incoming, vcsecGear: live.items[.gear]?.value,
+                                            intervalMs: rtt, now: now
+                                        )
+                                        updateSpeedSample(values: incoming, rttMs: rtt, now: now)
+                                    }
+                                case .failure(let f):
+                                    if f.error is VehicleErrorNoSession { sessionBroken = true }
+                                case .uncertain:
+                                    break
+                                }
+                            }
+                            continue
                         }
+                        // P 挡驻车：单通道串行刷新仪表盘辅助数据（车速 0 轮询），首屏 1 秒内全部亮起
+                        if let due = nextDueAux(now: Date()) {
+                            await runOneAux(due.category, timeoutMs: StateDiagnosticsModel.auxiliaryTimeoutMs)
+                            continue
+                        }
+                        try? await Task.sleep(nanoseconds: 50_000_000)
                         continue
                     }
-                    // 超过 20 秒未收到任何推送帧（大于 pingSeconds=15s，避免停车静止误判），跳出重建订阅。
-                    if now.timeIntervalSince(lastAnyPushAt) > 20 {
+
+                    parkedSeeded = false
+                    ensureSpeedTicker(running: true)
+                    let reqStart = Date()
+                    let res = try? await vehicle.getState(
+                        category: StateCategory.drive,
+                        timeout: Timeouts.shared.seconds(seconds: 0.45)
+                    )
+                    guard let res else { continue }
+                    switch onEnum(of: res) {
+                    case .success(let s):
+                        guard let vd = s.value as? VehicleData else { continue }
+                        let doneAt = Date()
+                        let rtt = max(1, Int((doneAt.timeIntervalSince(reqStart) * 1000).rounded()))
+                        let gapMs = lastFrameAt.map { max(1, Int((doneAt.timeIntervalSince($0) * 1000).rounded())) } ?? rtt
+                        lastFrameAt = doneAt
+                        frameCount += 1
+                        driveFramesSinceAux += 1
+                        engine.notePushActivity()
+                        let incoming = StateFields.driveValues(from: vd)
+                        diagnostics.applyPushedDrive(
+                            values: incoming, vcsecGear: live.items[.gear]?.value,
+                            intervalMs: rtt, now: doneAt
+                        )
+                        updateSpeedSample(values: incoming, rttMs: rtt, now: doneAt)
+                        if frameCount == 1 || frameCount % 20 == 0 {
+                            logObserve("[app:drive] n=\(frameCount) rtt=\(rtt)ms gap=\(gapMs)ms")
+                        }
+                        // 车速绝对优先门控：
+                        // 1) 蓝牙链路健康（本帧 DRIVE RTT <= 320ms）才允许插帧；
+                        // 2) 急加速/刹车（|accel| >= 2.0 km/h/s）时 100% 让给车速，仅首屏超 12 帧或巡航严重超期（>=60s）才兜底 1 帧；
+                        // 3) 匀速/停稳时：首屏每 5 帧插 1 包、巡航每 10 帧最多插 1 包（速度占比 > 91%），短超时 450ms。
+                        if rtt <= 320, let due = nextDueAux(now: doneAt) {
+                            let speedChanging = abs(smoothedAccelKmhPerSec) >= 2.0
+                            let allowAux: Bool
+                            if speedChanging {
+                                allowAux = (due.isInitial && driveFramesSinceAux >= 12)
+                                    || (!due.isInitial && due.overdue >= 60 && driveFramesSinceAux >= 15)
+                            } else {
+                                let minGap = due.isInitial ? 5 : 10
+                                allowAux = driveFramesSinceAux >= minGap
+                            }
+                            if allowAux {
+                                driveFramesSinceAux = 0
+                                await runOneAux(due.category, timeoutMs: 450)
+                            }
+                        }
+                    case .failure(let f):
+                        if f.error is VehicleErrorNoSession {
+                            sessionBroken = true
+                        } else {
+                            try? await Task.sleep(nanoseconds: 50_000_000)
+                        }
+                    case .uncertain:
                         break
                     }
-                    // 每 45 秒提前续订一次（60 秒有效期留 15 秒余量），仅明确成功才重置计时。
-                    if now.timeIntervalSince(subscribedAt) >= 45 {
-                        let renew = try await vehicle.subscribeDriveState(durationSeconds: 60, maxUpdateRateMs: 20, timeout: nil)
-                        guard case .success = onEnum(of: renew) else {
-                            break
-                        }
-                        subscribedAt = Date()
-                    }
                 }
-                // 退到后台或主动让出钥匙时，尽力发送一次短超时取消订阅，避免车机继续空推残留大包挤占 BLE。
-                if !isActive || engine.keyGate.isReplaceWanted,
-                   case .connected(let cur) = link,
-                   cur.vehicle === vehicle {
-                    _ = try? await vehicle.cancelDriveSubscription(timeout: Timeouts.shared.seconds(seconds: 1.0))
-                }
+                ensureSpeedTicker(running: false)
             } catch {
-                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                ensureSpeedTicker(running: false)
+                try? await Task.sleep(nanoseconds: 500_000_000)
             }
         }
     }
